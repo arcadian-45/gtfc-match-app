@@ -16,7 +16,7 @@ export interface Attendee {
 }
 
 export type FormationId = '4-4-2' | '4-3-3' | '4-2-3-1' | '3-5-2' | '3-4-3';
-export type Formation = FormationId | ''; // ''이면 포메이션 미지정(말은 가운데에 모아 둔다)
+export type Formation = FormationId | ''; // ''이면 포메이션 미지정(말은 그라운드 맨 아래에 모아 두고 끌어서 놓는다)
 
 export interface Pos {
   x: number; // 0~100, 왼쪽→오른쪽

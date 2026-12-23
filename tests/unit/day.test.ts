@@ -256,6 +256,22 @@ describe('그라운드', () => {
     invariant(d);
   });
 
+  it('포메이션을 정하지 않은 경기에서 고른 선수의 말은 그라운드 맨 아래부터 겹치지 않게 모인다', () => {
+    const d = fresh();
+    expect(d.matches[0].formation).toBe('');
+    for (let i = 1; i <= 11; i++) addAttendee(d, 'member', `선수${i}`);
+    setGk(d, 0, d.attendees[10].id);
+    for (const a of d.attendees.slice(0, 10)) toggleCell(d, 0, a.id);
+    const m = d.matches[0];
+    const pos = d.attendees.slice(0, 10).map((a) => m.pos[a.id]);
+    // 처음 넷은 GK 양옆 맨 아랫줄, 다음 다섯은 그 윗줄, 마지막 한 명은 셋째 줄
+    expect(pos.map((p) => p.y)).toEqual([92, 92, 92, 92, 76, 76, 76, 76, 76, 60]);
+    const all = [...pos, m.pos[m.gk]];
+    for (let i = 0; i < all.length; i++)
+      for (let j = i + 1; j < all.length; j++) expect(Math.abs(all[i].x - all[j].x) >= 20 || Math.abs(all[i].y - all[j].y) >= 16).toBe(true);
+    invariant(d);
+  });
+
   it('경기 수를 줄이면 뒤 경기는 비워지고 합계에서 빠진다', () => {
     const d = distribute(mixedDay(16, 6));
     setScore(d, 5, 'gt', 3);

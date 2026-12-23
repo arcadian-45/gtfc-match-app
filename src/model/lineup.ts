@@ -264,7 +264,7 @@ const atGoal = (p: Pos) => Math.abs(p.x - GK_POS.x) < 1 && Math.abs(p.y - GK_POS
 
 /**
  * 라인업이 바뀐 뒤 그라운드 말 위치를 맞춘다.
- * 남은 사람은 제자리, 새로 들어온 사람은 나간 사람 자리나 빈 자리(포메이션 미지정이면 가운데)로.
+ * 남은 사람은 제자리, 새로 들어온 사람은 나간 사람 자리나 빈 자리(포메이션 미지정이면 그라운드 맨 아래)로.
  */
 export function syncPositions(day: MatchDay, mi: number): void {
   const m = day.matches[mi];
