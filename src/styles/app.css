@@ -2278,6 +2278,9 @@ button:disabled {
 .ad-info b.ok {
   color: var(--blue);
 }
+.ad-info div.wide {
+  grid-column: 1 / -1;
+}
 
 /* 보여주기·결과 화면에서는 손가락을 움직여도 화면이 밀리지 않게 한다 */
 .show,

@@ -20,6 +20,9 @@ export interface PwaState {
   offlineReady: boolean; // 필요한 파일이 모두 저장됨
   updateReady: boolean; // 새 버전이 대기 중
   persisted: boolean | null; // 저장소 영구 보관 여부(null: 알 수 없음)
+  standalone: boolean; // 홈 화면 앱(주소창 없는 화면)으로 열려 있음
+  installable: boolean; // 브라우저가 설치할 수 있다고 알려 줌(설치 버튼을 보여 준다)
+  installed: boolean; // 방금 이 화면에서 설치함
 }
 
 export interface State {
@@ -40,7 +43,7 @@ let state: State = {
   currentId: '',
   sel: 0,
   undo: [],
-  pwa: { supported: false, offlineReady: false, updateReady: false, persisted: null },
+  pwa: { supported: false, offlineReady: false, updateReady: false, persisted: null, standalone: false, installable: false, installed: false },
   demo: false,
 };
 

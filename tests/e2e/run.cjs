@@ -756,6 +756,32 @@ const ORDER = [];
     await tap('.ad .dlg-head > .btn');
     return `버전 ${v.replace(/\s+/g, ' ')}`;
   });
+  await check('홈 화면 설치: 브라우저가 설치할 수 있다고 알리면 버튼이 보이고, 누르면 설치 창을 띄운다', async () => {
+    await tap('[data-role="admin"]');
+    await tap('.ad [data-tab="app"]');
+    expect((await page.locator('[data-role="install"]').count()) === 0, '설치 신호가 없는데 버튼이 보임');
+    expect((await page.locator('[data-role="install-state"]').innerText()).includes('브라우저로 여는 중'), '상태 표시가 다름');
+    // 브라우저가 보내는 설치 신호를 흉내 낸다(실제 설치 창은 띄울 수 없다)
+    await page.evaluate(() => {
+      window.__prompted = 0;
+      const e = new Event('beforeinstallprompt', { cancelable: true });
+      e.prompt = () => { window.__prompted++; return Promise.resolve(); };
+      e.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(e);
+      window.__prevented = e.defaultPrevented;
+    });
+    await page.locator('[data-role="install"]').waitFor({ timeout: 3000 });
+    await shot('15b-install-button');
+    const box = await page.locator('[data-role="install"]').boundingBox();
+    expect(box.height >= 44, `버튼 높이 ${box.height}`);
+    await tap('[data-role="install"]');
+    await page.locator('[data-role="install-state"]', { hasText: '설치됨' }).waitFor({ timeout: 3000 });
+    const r = await page.evaluate(() => ({ prompted: window.__prompted, prevented: window.__prevented }));
+    expect(r.prompted === 1 && r.prevented, `설치 창 호출 ${r.prompted}회, 기본 안내 막음 ${r.prevented}`);
+    expect((await page.locator('[data-role="install"]').count()) === 0, '설치한 뒤에도 버튼이 남음');
+    await page.locator('.toast').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
+    await tap('.ad .dlg-head > .btn');
+  });
   const snapshot = JSON.stringify(await readDb());
   await check('인터넷을 끊고 다시 열어도 화면과 데이터가 그대로', async () => {
     await ctx.setOffline(true);

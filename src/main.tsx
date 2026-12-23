@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import './styles/app.css';
 import { keepScreenOn, requestPersist } from './platform';
+import { watchInstall } from './pwa/install';
 import { registerServiceWorker } from './pwa/register';
 import { init } from './store/store';
 import { App } from './ui/App';
@@ -18,6 +19,7 @@ document.addEventListener(
   { passive: false },
 );
 
+watchInstall();
 render(<App />, document.getElementById('app')!);
 
 void init().then(() => {
