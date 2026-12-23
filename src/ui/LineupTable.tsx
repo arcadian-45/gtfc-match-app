@@ -26,33 +26,50 @@ interface Props {
 const MAX_ROW = 42;
 const MIN_ROW = 22;
 
-/** 축구공 그림(득점 표시). 글자 크기에 맞춰 그린다. */
+/** 축구공 그림(득점 표시): 흰 공에 검은 오각형 무늬. 글자 크기에 맞춰 그린다. */
 function Ball() {
   return (
     <svg class="ball" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="10.5" fill="#fff" stroke="currentColor" stroke-width="2.2" />
-      <path d="M12 7.2 16.6 10.5 14.8 15.9H9.2L7.4 10.5Z" fill="currentColor" />
-      <path d="M12 7.2V2M16.6 10.5 21.6 8.9M14.8 15.9 17.9 20.2M9.2 15.9 6.1 20.2M7.4 10.5 2.4 8.9" stroke="currentColor" stroke-width="1.8" fill="none" />
+      <circle cx="12" cy="12" r="10.6" fill="#fff" />
+      <path d="M12 7.7L16.1 10.7L14.5 15.5L9.5 15.5L7.9 10.7ZM12 4.9L8.2 2.1A10.6 10.6 0 0 1 15.8 2.1ZM18.8 9.8L20.2 5.3A10.6 10.6 0 0 1 22.6 12.6ZM16.2 17.7L20.9 17.7A10.6 10.6 0 0 1 14.7 22.2ZM7.8 17.7L9.3 22.2A10.6 10.6 0 0 1 3.1 17.7ZM5.2 9.8L1.4 12.6A10.6 10.6 0 0 1 3.8 5.3Z" fill="#15181d" />
+      <path d="M12 7.7L12 4.9M16.1 10.7L18.8 9.8M14.5 15.5L16.2 17.7M9.5 15.5L7.8 17.7M7.9 10.7L5.2 9.8" stroke="#15181d" stroke-width="1.1" fill="none" />
+      <circle cx="12" cy="12" r="10.6" fill="none" stroke="#15181d" stroke-width="1.5" />
     </svg>
   );
 }
 
-/** 득점(공 그림)과 도움(A). always면 1개여도 숫자를 쓰고, 아니면 2개부터 쓴다. */
+/** 축구화 그림(도움 표시): 옆에서 본 단순한 축구화. 스터드는 낮고 넓게 그린다(길면 작은 크기에서 벌레 다리처럼 보인다). */
+function Boot() {
+  return (
+    <svg class="boot" viewBox="0.8 0.4 22.8 13.8" aria-hidden="true">
+      <path
+        d="M1.5 2.4C1.5 1.6 2.1 1 2.9 1h3.2c.7 0 1.3.3 1.7.9l1.4 2.2c.6.9 1.6 1.6 2.7 1.8l6.9 1.3c2.5.5 4.1 1.8 4.1 3.4 0 .8-.6 1.4-1.4 1.4H2.9c-.8 0-1.4-.6-1.4-1.4zM3.2 12h3.2v1.1c0 .3-.2.5-.5.5H3.7c-.3 0-.5-.2-.5-.5zM9 12h3.2v1.1c0 .3-.2.5-.5.5H9.5c-.3 0-.5-.2-.5-.5zM14.8 12H18v1.1c0 .3-.2.5-.5.5h-2.2c-.3 0-.5-.2-.5-.5zM19.4 12h2.6l-.3 1.2c-.1.2-.3.4-.5.4h-1.3c-.3 0-.5-.2-.5-.5z"
+        fill="currentColor"
+      />
+      <path d="M9 4.6 7.4 5.9M10.8 6 9.4 7.5" stroke="#fff" stroke-width="1.1" stroke-linecap="round" fill="none" />
+    </svg>
+  );
+}
+
+/**
+ * 득점(공 그림)과 도움(축구화 그림).
+ * always(이름 옆): 1개여도 숫자를 옆에 쓴다. 아니면(경기 칸): 2개부터 그림 위 모서리에 작은 숫자를 얹는다.
+ */
 function GoalMark({ n, always }: { n: number; always?: boolean }) {
   if (n <= 0) return null;
   return (
-    <span class="ga g" data-g={n}>
+    <span class={`ga g ${!always && n > 1 ? 'multi' : ''}`} data-g={n}>
       <Ball />
-      {(always || n > 1) && n}
+      {(always || n > 1) && <b>{n}</b>}
     </span>
   );
 }
 function AssistMark({ n, always }: { n: number; always?: boolean }) {
   if (n <= 0) return null;
   return (
-    <span class="ga a" data-a={n}>
-      <i>A</i>
-      {(always || n > 1) && n}
+    <span class={`ga a ${!always && n > 1 ? 'multi' : ''}`} data-a={n}>
+      <Boot />
+      {(always || n > 1) && <b>{n}</b>}
     </span>
   );
 }
@@ -61,10 +78,10 @@ function NameCell({ a, g, as, onClick }: { a: Attendee; g: number; as: number; o
   const guestNamed = a.kind === 'guest' && a.realName;
   const marked = g > 0 || as > 0;
   return (
-    <button class="c-name" onClick={onClick} disabled={!onClick}>
+    <button class={`c-name ${g > 0 && as > 0 ? 'both' : ''}`} onClick={onClick} disabled={!onClick}>
       <span class="nm">{guestNamed ? a.realName : a.name}</span>
-      {/* 득점·도움 표시가 붙으면 자리가 좁으므로 구분을 줄여 쓴다(이름이 잘리지 않게) */}
-      {a.kind === 'regular' && <span class="kind">{marked ? '용' : '용병'}</span>}
+      {/* 득점·도움 표시가 붙으면 자리가 좁으므로 구분을 줄여 쓰고, 둘 다 붙으면 뺀다(이름이 잘리지 않게) */}
+      {a.kind === 'regular' && !(g > 0 && as > 0) && <span class="kind">{marked ? '용' : '용병'}</span>}
       {guestNamed && <span class="kind gn">{a.name}</span>}
       {marked && (
         <span class="ga-tot">
@@ -254,7 +271,7 @@ export function LineupTable(props: Props) {
                   const st = cellState(a, m, mi + 1);
                   const away = st === 'late' || st === 'early';
                   const cls = `cell ${mi === sel ? 'sel' : ''} ${away ? 'away' : ''} ${m.confirmed ? 'locked' : ''}`;
-                  // 그 경기의 득점(오른쪽 공 그림)과 도움(왼쪽 A)
+                  // 그 경기의 득점(오른쪽 공 그림)과 도움(왼쪽 축구화 그림)
                   const mg = ga.g || ga.a ? goalStats(day, a.id, mi) : ga;
                   return (
                     <button key={mi} class={cls} disabled={readonly} onClick={() => tapCell(mi, a.id)} data-cell={`${i + 1}-${mi + 1}`}>

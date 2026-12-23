@@ -570,7 +570,7 @@ button {
 }
 .lt-grid {
   display: grid;
-  grid-template-columns: 38px minmax(112px, 1.5fr) repeat(var(--n), minmax(0, 1fr)) 52px;
+  grid-template-columns: 34px minmax(112px, 1.6fr) repeat(var(--n), minmax(0, 1fr)) 52px;
 }
 .lt-head {
   flex: none;
@@ -762,14 +762,15 @@ button {
   background: var(--blue-l);
 }
 .cn {
-  width: calc(min(var(--rh), 40px) - 4px);
-  height: calc(min(var(--rh), 40px) - 4px);
+  /* 원은 28px까지만 키운다: 좁은 칸에서도 양옆의 득점·도움 표시와 떨어져 보이게 */
+  width: calc(min(var(--rh), 32px) - 4px);
+  height: calc(min(var(--rh), 32px) - 4px);
   border: 1.5px solid var(--text);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(13px, calc(var(--rh) * 0.44), 17px);
+  font-size: clamp(13px, calc(var(--rh) * 0.44), 15px);
   font-weight: 700;
   background: #fff;
 }
@@ -790,47 +791,73 @@ button {
   padding: 0 6px;
   background: #fff;
 }
-/* 득점(공 그림)과 도움(A): 이름 옆에는 그날 합계, 경기 칸에는 그 경기 것(왼쪽 A, 오른쪽 공) */
+/* 득점(공 그림)과 도움(축구화 그림): 이름 옆에는 그날 합계, 경기 칸에는 그 경기 것(왼쪽 축구화, 오른쪽 공) */
 .ga {
   display: inline-flex;
   align-items: center;
   gap: 1px;
   font-size: 11px;
-  font-weight: 800;
   line-height: 1;
   letter-spacing: 0;
   color: var(--text);
   flex: none;
+}
+.ga b {
+  font-weight: 800;
 }
 .ga .ball {
   width: 13px;
   height: 13px;
   flex: none;
 }
-.ga.a {
-  color: var(--blue);
-}
-.ga.a i {
-  font-style: normal;
-  font-size: 12px;
+.ga .boot {
+  width: 16px;
+  height: 10px;
+  flex: none;
 }
 .ga-tot {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex: none;
 }
+/* 득점과 도움이 둘 다 붙은 줄은 이름 글자를 16px까지만 키운다(네 글자 이름도 잘리지 않게) */
+.c-name.both {
+  font-size: clamp(15px, calc(var(--rh) * 0.46), 16px);
+}
+/* 경기 칸에서는 순번 원과 떨어지게 칸 양끝에 붙이고 조금 작게 그린다 */
 .cell .ga {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
 }
 .cell .ga.a {
-  left: 3px;
+  left: 2px;
 }
 .cell .ga.g {
-  right: 3px;
+  right: 2px;
+}
+/* 한 경기에 2개 이상이면 숫자를 옆에 늘어놓지 않고 그림 위 모서리에 얹는다(옆으로 넓어지면 순번 원에 붙는다) */
+.cell .ga.multi b {
+  position: absolute;
+  top: -5px;
+  right: -1px;
+  font-size: 10px;
+  line-height: 10px;
+  /* 그림과 겹치는 자리에서도 읽히게 흰 테두리를 두른다 */
+  text-shadow:
+    -1px 0 #fff,
+    1px 0 #fff,
+    0 -1px #fff,
+    0 1px #fff,
+    -1px -1px #fff,
+    1px 1px #fff,
+    -1px 1px #fff,
+    1px -1px #fff;
+}
+.cell .ga.g.multi {
+  padding-right: 3px; /* 공은 숫자 자리만큼 안쪽으로 */
 }
 .pin {
   position: absolute;
@@ -882,7 +909,7 @@ button {
   flex: none;
   height: 48px;
   display: grid;
-  grid-template-columns: 38px 1fr;
+  grid-template-columns: 34px 1fr;
   align-items: center;
   border-bottom: 1px solid var(--line);
   padding-right: 6px;
