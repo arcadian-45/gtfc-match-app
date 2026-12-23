@@ -570,7 +570,7 @@ button {
 }
 .lt-grid {
   display: grid;
-  grid-template-columns: 38px minmax(112px, 1.5fr) repeat(var(--n), minmax(0, 1fr)) 52px;
+  grid-template-columns: 34px minmax(112px, 1.6fr) repeat(var(--n), minmax(0, 1fr)) 52px;
 }
 .lt-head {
   flex: none;
@@ -797,52 +797,67 @@ button {
   align-items: center;
   gap: 1px;
   font-size: 11px;
-  font-weight: 800;
   line-height: 1;
   letter-spacing: 0;
   color: var(--text);
   flex: none;
 }
+.ga b {
+  font-weight: 800;
+}
 .ga .ball {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   flex: none;
 }
 .ga .boot {
-  width: 17px;
-  height: 11px;
+  width: 16px;
+  height: 10px;
   flex: none;
-}
-.ga.a {
-  color: var(--blue);
 }
 .ga-tot {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex: none;
+}
+/* 득점과 도움이 둘 다 붙은 줄은 이름 글자를 16px까지만 키운다(네 글자 이름도 잘리지 않게) */
+.c-name.both {
+  font-size: clamp(15px, calc(var(--rh) * 0.46), 16px);
 }
 /* 경기 칸에서는 순번 원과 떨어지게 칸 양끝에 붙이고 조금 작게 그린다 */
 .cell .ga {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 10px;
-}
-.cell .ga .ball {
-  width: 13px;
-  height: 13px;
-}
-.cell .ga .boot {
-  width: 15px;
-  height: 10px;
 }
 .cell .ga.a {
   left: 2px;
 }
 .cell .ga.g {
   right: 2px;
+}
+/* 한 경기에 2개 이상이면 숫자를 옆에 늘어놓지 않고 그림 위 모서리에 얹는다(옆으로 넓어지면 순번 원에 붙는다) */
+.cell .ga.multi b {
+  position: absolute;
+  top: -5px;
+  right: -1px;
+  font-size: 10px;
+  line-height: 10px;
+  /* 그림과 겹치는 자리에서도 읽히게 흰 테두리를 두른다 */
+  text-shadow:
+    -1px 0 #fff,
+    1px 0 #fff,
+    0 -1px #fff,
+    0 1px #fff,
+    -1px -1px #fff,
+    1px 1px #fff,
+    -1px 1px #fff,
+    1px -1px #fff;
+}
+.cell .ga.g.multi {
+  padding-right: 3px; /* 공은 숫자 자리만큼 안쪽으로 */
 }
 .pin {
   position: absolute;
@@ -894,7 +909,7 @@ button {
   flex: none;
   height: 48px;
   display: grid;
-  grid-template-columns: 38px 1fr;
+  grid-template-columns: 34px 1fr;
   align-items: center;
   border-bottom: 1px solid var(--line);
   padding-right: 6px;

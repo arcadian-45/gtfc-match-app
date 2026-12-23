@@ -38,39 +38,39 @@ function Ball() {
   );
 }
 
-/** 축구화 그림(도움 표시): 옆에서 본 스터드 달린 축구화. 색은 글자색(파랑)을 따른다. */
+/** 축구화 그림(도움 표시): 옆에서 본 축구화. 스터드를 뒤꿈치 2개·앞쪽 3개로 띄워 그려 스케이트 날처럼 보이지 않게 한다. */
 function Boot() {
   return (
-    <svg class="boot" viewBox="1.5 5.6 23.5 15.4" aria-hidden="true">
+    <svg class="boot" viewBox="0.8 3.3 22.6 14" aria-hidden="true">
       <path
-        d="M2.5 8.4c0-.8.6-1.4 1.4-1.4h3.1c.7 0 1.3.3 1.7.9l1.8 2.4c.7.9 1.7 1.5 2.8 1.7l6.9 1.2c2.3.4 3.8 1.6 3.8 3.2 0 .5-.5.8-1 .8H3.5c-.6 0-1-.4-1-1z"
+        d="M1.5 6.2C1.5 5 2.4 4 3.6 4h2.2c.7 0 1.3.4 1.7 1l1.2 2c.6 1 1.6 1.7 2.8 1.9l6.9 1.3c2.4.5 4.1 1.6 4.1 3.1 0 .7-.6 1.2-1.3 1.2H2.8c-.7 0-1.3-.6-1.3-1.3z"
         fill="currentColor"
       />
-      <path
-        d="M4.3 17.8h2.7v2c0 .5-.4.9-.9.9h-.9c-.5 0-.9-.4-.9-.9zM9.7 17.8h2.7v2c0 .5-.4.9-.9.9h-.9c-.5 0-.9-.4-.9-.9zM15.1 17.8h2.7v2c0 .5-.4.9-.9.9h-.9c-.5 0-.9-.4-.9-.9zM20.2 17.8h2.7v2c0 .5-.4.9-.9.9h-.9c-.5 0-.9-.4-.9-.9z"
-        fill="currentColor"
-      />
-      <path d="M2.9 14.9h20.9M9.9 9.4 7.9 10.7M11.5 11.2 9.6 12.5M14 12.3l-1.5 1.5" stroke="#fff" stroke-width="1.1" stroke-linecap="round" fill="none" />
+      <path d="M2.9 14.5h2.5l-.5 2.2H3.4zM6.6 14.5h2.5l-.5 2.2H7.1zM13 14.5h2.5l-.5 2.2h-1.5zM16.5 14.5H19l-.5 2.2H17zM19.9 14.5h2.3l-.6 2.2h-1.3z" fill="currentColor" />
+      <path d="M8.5 6.7 7 8M9.9 8.1 8.5 9.5M11.6 9 10.4 10.5M17.7 10.2c-.7 1.3-.9 2.6-.6 4" stroke="#fff" stroke-width="1" stroke-linecap="round" fill="none" />
     </svg>
   );
 }
 
-/** 득점(공 그림)과 도움(축구화 그림). always면 1개여도 숫자를 쓰고, 아니면 2개부터 쓴다. */
+/**
+ * 득점(공 그림)과 도움(축구화 그림).
+ * always(이름 옆): 1개여도 숫자를 옆에 쓴다. 아니면(경기 칸): 2개부터 그림 위 모서리에 작은 숫자를 얹는다.
+ */
 function GoalMark({ n, always }: { n: number; always?: boolean }) {
   if (n <= 0) return null;
   return (
-    <span class="ga g" data-g={n}>
+    <span class={`ga g ${!always && n > 1 ? 'multi' : ''}`} data-g={n}>
       <Ball />
-      {(always || n > 1) && n}
+      {(always || n > 1) && <b>{n}</b>}
     </span>
   );
 }
 function AssistMark({ n, always }: { n: number; always?: boolean }) {
   if (n <= 0) return null;
   return (
-    <span class="ga a" data-a={n}>
+    <span class={`ga a ${!always && n > 1 ? 'multi' : ''}`} data-a={n}>
       <Boot />
-      {(always || n > 1) && n}
+      {(always || n > 1) && <b>{n}</b>}
     </span>
   );
 }
@@ -79,7 +79,7 @@ function NameCell({ a, g, as, onClick }: { a: Attendee; g: number; as: number; o
   const guestNamed = a.kind === 'guest' && a.realName;
   const marked = g > 0 || as > 0;
   return (
-    <button class="c-name" onClick={onClick} disabled={!onClick}>
+    <button class={`c-name ${g > 0 && as > 0 ? 'both' : ''}`} onClick={onClick} disabled={!onClick}>
       <span class="nm">{guestNamed ? a.realName : a.name}</span>
       {/* 득점·도움 표시가 붙으면 자리가 좁으므로 구분을 줄여 쓰고, 둘 다 붙으면 뺀다(이름이 잘리지 않게) */}
       {a.kind === 'regular' && !(g > 0 && as > 0) && <span class="kind">{marked ? '용' : '용병'}</span>}
