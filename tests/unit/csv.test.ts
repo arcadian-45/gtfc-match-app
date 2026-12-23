@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bodyHash, decodeBytes, mergeRoster, nextRev, parseCsv, parseRoster, resultCsv, resultFileName, rosterCsv, splitNames, splitPlayers } from '../../src/model/csv';
+import { bodyHash, decodeBytes, mergeRoster, nextRev, parseCsv, parseRoster, resultCsv, resultFileName, rosterCsv, splitNames, splitPlayers, syncRoster } from '../../src/model/csv';
 import { isBlank, newDay, setGoal, setScore } from '../../src/model/day';
 import { DEMO_ROSTER } from '../../src/model/demo';
 import { distribute } from '../../src/model/lineup';
@@ -117,6 +117,40 @@ describe('명단 파일', () => {
       { name: '선수4', no: '' },
       { name: '선수5', no: '' },
     ]);
+  });
+
+  describe('앱에 들어 있는 기본 명단 반영', () => {
+    const empty = { members: [], regulars: [], opponents: [], venues: [], numbers: {} };
+    const v1 = { members: ['선수1', '선수2', '선수3'], regulars: ['지인1'], opponents: ['상대팀A'], venues: ['구장1'], numbers: { 선수1: '7', 선수2: '10' } };
+
+    it('처음 설치하면 기본 명단이 그대로 들어온다', () => {
+      expect(syncRoster(empty, empty, v1)).toEqual(v1);
+    });
+
+    it('이미 명단이 있던 태블릿에는 없는 이름만 더하고, 기본 명단의 등번호를 따른다', () => {
+      const local = { ...empty, members: ['선수9', '선수1'], opponents: ['상대팀Z'], numbers: { 선수1: '99', 선수9: '9' } };
+      const out = syncRoster(local, empty, v1);
+      expect(out.members).toEqual(['선수9', '선수1', '선수2', '선수3']);
+      expect(out.opponents).toEqual(['상대팀Z', '상대팀A']);
+      expect(out.numbers).toEqual({ 선수1: '7', 선수9: '9', 선수2: '10' });
+    });
+
+    it('기본 명단에서 회원을 추가·삭제하고 등번호를 바꾸면 그 차이만 반영한다', () => {
+      // 태블릿에서: 선수8을 직접 추가, 선수3을 직접 삭제, 선수2 등번호를 직접 11로 고침, 상대 팀 추가
+      const local = { members: ['선수1', '선수2', '선수8'], regulars: ['지인1'], opponents: ['상대팀A', '상대팀Z'], venues: ['구장1'], numbers: { 선수1: '7', 선수2: '11', 선수8: '8' } };
+      // 새 기본 명단: 선수1 삭제, 선수4 추가(등번호 4), 선수3은 그대로 있음, 지인1 등번호 추가
+      const v2 = { members: ['선수2', '선수3', '선수4'], regulars: ['지인1'], opponents: ['상대팀A'], venues: ['구장1', '구장2'], numbers: { 선수2: '10', 선수4: '4', 지인1: '5' } };
+      const out = syncRoster(local, v1, v2);
+      expect(out.members).toEqual(['선수2', '선수8', '선수4']); // 선수1 빠짐, 선수4 들어옴, 직접 지운 선수3은 되살리지 않음
+      expect(out.opponents).toEqual(['상대팀A', '상대팀Z']); // 직접 추가한 상대 팀 유지
+      expect(out.venues).toEqual(['구장1', '구장2']);
+      expect(out.numbers).toEqual({ 선수2: '11', 선수8: '8', 선수4: '4', 지인1: '5' }); // 직접 고친 11 유지, 빠진 선수1의 번호는 지움
+    });
+
+    it('기본 명단이 그대로면 태블릿 명단도 그대로다', () => {
+      const local = { ...v1, members: ['선수2'], numbers: { 선수2: '3' } };
+      expect(syncRoster(local, v1, v1)).toEqual(local);
+    });
   });
 
   it('여러 이름을 줄바꿈으로 붙여넣을 수 있다', () => {

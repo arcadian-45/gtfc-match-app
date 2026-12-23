@@ -1,6 +1,6 @@
 // 앱 상태. 입력 즉시 IndexedDB에 저장하고, 다시 켜면 마지막 상태로 복원한다.
 import { useEffect, useState } from 'preact/hooks';
-import { emptyRoster } from '../model/csv';
+import { decodeBytes, emptyRoster, parseRoster, syncRoster } from '../model/csv';
 import { isBlank, newDay, todayIso } from '../model/day';
 import { demoDay, DEMO_ROSTER } from '../model/demo';
 import { DEFAULT_VENUE, type MatchDay, type Roster } from '../model/types';
@@ -98,6 +98,24 @@ const meta = () => ({ currentId: state.currentId, sel: state.sel });
 
 // ---------- 시작 ----------
 
+/**
+ * 앱에 함께 들어 있는 기본 명단(public/roster.csv). 설치하면 오프라인 파일로 함께 저장되므로
+ * 태블릿마다 명단 파일을 따로 넘길 필요가 없다. 새 버전을 적용해야 새 명단이 보인다.
+ */
+async function bundledRoster(): Promise<Roster | null> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 4000);
+  try {
+    const res = await fetch('./roster.csv', { signal: stop.signal });
+    if (!res.ok) return null;
+    return parseRoster(decodeBytes(await res.arrayBuffer())).roster;
+  } catch {
+    return null; // 받지 못하면 이번에는 건너뛰고 다음에 열 때 다시 본다
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function init(): Promise<void> {
   const demoN = Number(new URLSearchParams(location.search).get('demo'));
   if (demoN > 0) {
@@ -112,7 +130,16 @@ export async function init(): Promise<void> {
     lastSaveError = e;
     console.error('불러오기 실패', e);
   }
-  const roster = { ...emptyRoster(), ...((all.roster as Roster) ?? {}) };
+  let roster = { ...emptyRoster(), ...((all.roster as Roster) ?? {}) };
+  // 기본 명단이 지난번에 반영한 것과 다르면 바뀐 부분만 태블릿 명단에 반영한다
+  const bundled = await bundledRoster();
+  if (bundled) {
+    const base = { ...emptyRoster(), ...((all.rosterBase as Roster) ?? {}) };
+    if (JSON.stringify(bundled) !== JSON.stringify(base)) {
+      roster = syncRoster(roster, base, bundled);
+      persist({ roster, rosterBase: bundled });
+    }
+  }
   const days = Object.keys(all)
     .filter((k) => k.startsWith('day:'))
     .map((k) => all[k] as MatchDay);
