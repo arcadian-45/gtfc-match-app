@@ -301,6 +301,11 @@ const ORDER = [];
     await option('07:00~09:00').tap();
     await tap('[data-role="time"]');
     await option('06:00~09:00').tap();
+    // 새 경기일의 기본은 6경기, 11대11이다. 아래 검증은 5경기 기준이라 드롭다운으로 5경기로 바꾼다
+    const first = await day();
+    expect(first.matchCount === 6 && first.teamSize === 11, `기본값이 6경기·11대11이 아님: ${first.matchCount}경기, ${first.teamSize}명`);
+    await tap('[data-role="count"]');
+    await option('5경기').tap();
     const d = await day();
     expect(d.opponent === '상대팀A' && d.time === '06:00~09:00' && d.matchCount === 5 && d.venue === '수원월드컵보조 인조1', JSON.stringify([d.opponent, d.time, d.matchCount, d.venue]));
   });

@@ -77,6 +77,7 @@ export interface MatchDay {
 export const MAX_ATTENDEES = 30;
 export const MAX_MATCHES = 6;
 export const DEFAULT_TEAM_SIZE = 11;
+export const DEFAULT_MATCH_COUNT = 6; // 새 경기일의 경기 수
 export const TEAM_SIZES = [11, 10, 9, 8]; // 11대11 ~ 8대8
 
 export interface Roster {
