@@ -1,0 +1,895 @@
+// 실제 화면을 터치로 조작하는 검증. 먼저 빌드(dist)가 있어야 한다.
+// 사용: node tests/e2e/run.cjs   (결과 화면 캡처는 E2E_OUT 폴더, 기본은 임시 폴더)
+// 이름은 모두 "선수1" 같은 예시만 쓴다. 실제 명단을 넣지 말 것.
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const BUILT = path.join(__dirname, '../../dist');
+// 새 버전 배포를 흉내 내기 위해 빌드 결과를 복사해서 서비스한다
+const DIST = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfc-site-'));
+const OUT = process.env.E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'gtfc-e2e-'));
+const BASE = '/gtfc-match-app/'; // GitHub Pages처럼 하위 경로에서 열리는지 함께 확인
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+
+const results = [];
+function record(name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'} | ${name}${detail ? ' | ' + detail : ''}`);
+}
+async function check(name, fn) {
+  try {
+    const detail = await fn();
+    record(name, true, detail || '');
+  } catch (e) {
+    record(name, false, String(e && e.message ? e.message : e).split('\n').slice(0, 2).join(' '));
+    if (page) await page.screenshot({ path: path.join(OUT, `FAIL-${results.length}.png`) }).catch(() => {});
+  }
+}
+function expect(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+function serve() {
+  const server = http.createServer((req, res) => {
+    let p = decodeURIComponent(req.url.split('?')[0]);
+    if (!p.startsWith(BASE)) return void res.writeHead(404).end();
+    p = p.slice(BASE.length) || 'index.html';
+    const file = path.join(DIST, p);
+    if (!file.startsWith(DIST) || !fs.existsSync(file)) return void res.writeHead(404).end();
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+// ---------- 화면 조작 도우미 ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let page;
+const tap = (sel) => page.locator(sel).first().tap();
+const shot = (name) => page.screenshot({ path: path.join(OUT, name + '.png') });
+const okBtn = '.cf .cf-btns .btn:last-child';
+const altBtn = '.cf.dlg .cf-btns.three .btn:nth-child(2)';
+const option = (text) => page.locator('.gs .gs-opt', { hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first();
+
+async function readDb() {
+  await sleep(120); // 자동 저장이 끝나기를 잠깐 기다린다
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open('gtfc-match-app', 1);
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const out = {};
+          const t = db.transaction('kv', 'readonly');
+          const c = t.objectStore('kv').openCursor();
+          c.onsuccess = () => {
+            if (c.result) {
+              out[String(c.result.key)] = c.result.value;
+              c.result.continue();
+            }
+          };
+          t.oncomplete = () => {
+            db.close();
+            resolve(out);
+          };
+        };
+      }),
+  );
+}
+async function day() {
+  const all = await readDb();
+  return all['day:' + all.meta.currentId];
+}
+const typingFields = () => page.evaluate(() => document.querySelectorAll('input:not([type=file]), textarea').length);
+let typingSeen = 0;
+async function noTyping() {
+  typingSeen += await typingFields();
+}
+
+async function touch(type, pts) {
+  const c = page._cdp || (page._cdp = await page.context().newCDPSession(page));
+  await c.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), id: 1 })) });
+}
+async function center(sel) {
+  const b = await page.locator(sel).first().boundingBox();
+  if (!b) throw new Error('화면에서 찾지 못함: ' + sel);
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+/** 손가락으로 끌기. midShot을 주면 손을 떼기 전 화면을 저장한다. */
+async function drag(from, to, midShot) {
+  await touch('touchStart', [from]);
+  for (let i = 1; i <= 10; i++) {
+    await touch('touchMove', [{ x: from.x + ((to.x - from.x) * i) / 10, y: from.y + ((to.y - from.y) * i) / 10 }]);
+    await sleep(12);
+  }
+  if (midShot) await shot(midShot);
+  await touch('touchEnd', []);
+  await sleep(80);
+}
+
+async function register(kind, name) {
+  await tap('[data-role="pick"]');
+  await noTyping();
+  if (kind !== 'member') await tap(`.np [data-tab="${kind}"]`);
+  await tap(`.np [data-name="${name}"]`);
+  await tap(okBtn);
+  await page.locator('.np').waitFor({ state: 'detached' });
+  // 출석 직후 알림이 떠 있어도 다음 사람이 누를 버튼을 가리지 않아야 한다
+  const hit = await page.evaluate(() => {
+    const b = document.querySelector('.app [data-role="pick"]');
+    const t = document.querySelector('.toast');
+    if (!b || !t) return false;
+    const r = b.getBoundingClientRect(), q = t.getBoundingClientRect();
+    return !(q.right < r.left || q.left > r.right || q.bottom < r.top || q.top > r.bottom);
+  });
+  if (hit) toastOverlap++;
+}
+let toastOverlap = 0;
+async function setStatus(row, type, from) {
+  await tap(`.app [data-row="${row}"] .c-name`);
+  await tap(`.pm [data-status="${type}"]`);
+  await option(`${from}경기부터`).tap();
+  await page.locator('.pm .dlg-head .btn').tap();
+}
+async function distribute() {
+  await tap('[data-role="auto"]');
+  await sleep(60);
+  if (await page.locator('.cf').count()) {
+    // 직접 고른 칸이 있으면 "전부 새로 분배"를 고른다
+    if (await page.locator(altBtn).count()) await tap(altBtn);
+    else await tap(okBtn);
+  }
+  await sleep(60);
+}
+
+// ---------- 규칙 점검 ----------
+const available = (a, no) => (a.status.type === 'late' ? no >= a.status.from : a.status.type === 'early' ? no < a.status.from : true);
+function lineupReport(d) {
+  const fields = [];
+  for (let i = 0; i < d.matchCount; i++) {
+    const m = d.matches[i];
+    const avail = d.attendees.filter((a) => available(a, i + 1)).length;
+    expect(m.field.length === Math.min(10, Math.max(0, avail - 1)), `${i + 1}경기 필드 ${m.field.length}명 (가능 ${avail}명)`);
+    expect(!!m.gk === avail >= 1, `${i + 1}경기 GK 없음`);
+    expect(new Set([...m.field, m.gk]).size === m.field.length + 1, `${i + 1}경기 중복 배정`);
+    for (const id of [...m.field, m.gk]) expect(available(d.attendees.find((a) => a.id === id), i + 1), `${i + 1}경기에 늦참·조퇴 선수가 들어감`);
+    fields.push(`${m.field.length}+GK`);
+  }
+  const full = d.attendees.filter((a) => a.status.type === 'normal');
+  const counts = full.map((a) => d.matches.slice(0, d.matchCount).filter((m) => m.field.includes(a.id)).length);
+  const min = Math.min(...counts);
+  const max = Math.max(...counts);
+  expect(max - min <= 1, `출전 수 차이 ${max - min}`);
+  let cons = 0;
+  for (const a of full) {
+    let prev = false;
+    for (let i = 0; i < d.matchCount; i++) {
+      const rest = d.matches[i].gk !== a.id && !d.matches[i].field.includes(a.id);
+      if (rest && prev) cons++;
+      prev = rest;
+    }
+  }
+  return `필드 ${fields.join(' / ')} · 끝까지 뛰는 선수 출전 ${min}~${max}경기 · 연속 대기 ${cons}회`;
+}
+function consistent(d) {
+  const ids = new Set(d.attendees.map((a) => a.id));
+  expect(ids.size === d.attendees.length, '출석 중복');
+  let gt = 0;
+  for (const m of d.matches.slice(0, d.matchCount)) {
+    expect(m.goals.length === m.gt, `득점 ${m.gt} ≠ 득점자 줄 ${m.goals.length}`);
+    gt += m.gt;
+    for (const id of [...m.field, ...(m.gk ? [m.gk] : [])]) expect(ids.has(id), '라인업에 없는 사람');
+    for (const r of m.refs) expect(!r || r.startsWith('@') || ids.has(r), '심판에 없는 사람');
+    for (const g of m.goals) for (const v of [g.scorer, g.assist]) expect(!v || v.startsWith('@') || ids.has(v), '기록에 없는 사람');
+    expect(Object.keys(m.pos).sort().join() === [...m.field, ...(m.gk ? [m.gk] : [])].sort().join(), '말 위치와 출전 선수가 다름');
+  }
+  return gt;
+}
+
+const ROSTER_ROWS = [
+  ['구분', '이름', '등번호'],
+  ...Array.from({ length: 40 }, (_, i) => ['회원', `선수${i + 1}`, String(i + 1)]),
+  ...Array.from({ length: 6 }, (_, i) => ['용병', `지인${i + 1}`]),
+  ['상대팀', '상대팀A'], ['상대팀', '상대팀B'], ['상대팀', '상대팀C'],
+  ['경기장', '수원월드컵 인조1'], ['경기장', '수원월드컵 인조2'],
+];
+// 출석 순서: 회원·자주 오는 용병·새 용병을 섞는다 (회원 18, 용병 4, 새 용병 8 = 30명)
+const ORDER = [];
+{
+  let m = 0, r = 0, g = 0;
+  for (let i = 0; i < 30; i++) {
+    if (i % 7 === 4 && r < 4) ORDER.push(['regular', `지인${++r}`]);
+    else if (i % 4 === 2 && g < 8) ORDER.push(['guest', `용병${++g}`]);
+    else if (m < 18) ORDER.push(['member', `선수${(m++ * 7) % 40 + 1}`]);
+    else ORDER.push(['guest', `용병${++g}`]);
+  }
+}
+
+(async () => {
+  if (!fs.existsSync(path.join(BUILT, 'sw.js'))) throw new Error('dist가 없습니다. 먼저 빌드하세요.');
+  fs.cpSync(BUILT, DIST, { recursive: true });
+  const server = await serve();
+  const url = `http://127.0.0.1:${server.address().port}${BASE}`;
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfc-profile-'));
+  const rosterCsv = Buffer.from('\ufeff' + ROSTER_ROWS.map((r) => r.join(',')).join('\r\n'), 'utf8');
+  const launch = () => chromium.launchPersistentContext(profile, {
+      viewport: { width: 1280, height: 800 },
+      hasTouch: true,
+      acceptDownloads: true,
+      deviceScaleFactor: 1,
+      // 한글 파일 이름이 깨지지 않도록 태블릿과 같은 UTF-8 환경으로 연다
+      env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' },
+    });
+  let ctx = await launch();
+  page = ctx.pages()[0] || (await ctx.newPage());
+  const errors = [];
+  const watch = (p) => {
+    p.on('pageerror', (e) => errors.push(String(e)));
+    p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  };
+  watch(page);
+  ctx.setDefaultTimeout(8000);
+
+  // ===== 1. 새 태블릿: 명단 없이 열기 → 명단 불러오기 =====
+  await page.goto(url);
+  await check('새 태블릿: 명단이 없으면 첫 화면에서 불러오기를 안내', async () => {
+    await page.locator('.cf', { hasText: '명단이 비어 있습니다' }).waitFor();
+    await shot('01-first-run');
+  });
+  await check('명단 없이 시작해도 용병1~용병10으로 출석 가능', async () => {
+    await tap('.cf .cf-btns .btn:first-child'); // 명단 없이 시작
+    await tap('[data-role="pick"]');
+    expect((await page.locator('.np [data-name]').count()) === 10, '새 용병 10명이 보이지 않음');
+    await tap('.np [data-name="용병1"]');
+    await tap(okBtn);
+    expect((await day()).attendees.length === 1, '출석이 저장되지 않음');
+    await tap('.toast-btn'); // 방금 한 출석을 취소
+    expect((await day()).attendees.length === 0, '출석 취소가 되지 않음');
+  });
+  await check('명단 파일 불러오기 (회원 40, 용병 6, 상대 팀 3, 경기장 2)', async () => {
+    await tap('[data-role="admin"]');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tap('[data-role="import-roster"]')]);
+    // 카카오톡으로 받은 파일을 고르는 상황: 파일 내용을 그대로 넘긴다
+    await chooser.setFiles({ name: '명단.csv', mimeType: 'text/csv', buffer: rosterCsv });
+    await page.locator('.toast', { hasText: '명단을 불러왔습니다' }).waitFor();
+    const r = (await readDb()).roster;
+    expect(r.members.length === 40 && r.regulars.length === 6 && r.opponents.length === 3 && r.venues.length === 2, JSON.stringify([r.members.length, r.regulars.length, r.opponents.length, r.venues.length]));
+    expect(Object.keys(r.numbers).length === 40 && r.numbers['선수7'] === '7', `등번호 ${Object.keys(r.numbers).length}명`);
+    await shot('02-roster-imported');
+    await tap('.ad .dlg-head > .btn');
+  });
+  await check('관리 → 명단에서 등번호 넣기·지우기', async () => {
+    await tap('[data-role="admin"]');
+    await tap('[data-list="regulars"]');
+    await tap('.ad-chip[data-name="지인1"]');
+    await option('등번호 넣기').tap();
+    await page.locator('.tp .input').fill('10번');
+    expect((await page.locator('.tp .input').inputValue()) === '10', '숫자가 아닌 글자가 들어감');
+    await tap('.tp .btn.primary');
+    await page.locator('.ad-chip[data-name="지인1"] i', { hasText: '10' }).waitFor();
+    expect((await readDb()).roster.numbers['지인1'] === '10', '등번호가 저장되지 않음');
+    await tap('.ad-chip[data-name="지인2"]');
+    await option('등번호 넣기').tap();
+    await page.locator('.tp .input').fill('5');
+    await tap('.tp .btn.primary');
+    await page.locator('.ad-chip[data-name="지인2"] i').waitFor();
+    await tap('.ad-chip[data-name="지인2"]');
+    await option('등번호 5').tap();
+    await page.locator('.tp .input').fill('');
+    await tap('.tp .btn.primary');
+    await page.locator('.ad-chip[data-name="지인2"] i').waitFor({ state: 'detached' });
+    const n = (await readDb()).roster.numbers;
+    expect(n['지인1'] === '10' && !('지인2' in n), JSON.stringify([n['지인1'], n['지인2']]));
+    await shot('02b-roster-numbers');
+    await tap('.ad .dlg-head > .btn');
+    return '지인1 → 10번 · 지인2는 넣었다가 지움';
+  });
+
+  // ===== 2. 경기 정보: 드롭다운만으로 =====
+  await check('경기 정보를 드롭다운으로만 설정 (상대 팀, 시간, 경기 수)', async () => {
+    await tap('[data-role="opponent"]');
+    await noTyping();
+    await shot('03-dropdown-opponent');
+    await option('상대팀A').tap();
+    await tap('[data-role="time"]');
+    await option('07:00~09:00').tap();
+    await tap('[data-role="time"]');
+    await option('06:00~09:00').tap();
+    const d = await day();
+    expect(d.opponent === '상대팀A' && d.time === '06:00~09:00' && d.matchCount === 5 && d.venue === '수원월드컵 인조1', JSON.stringify([d.opponent, d.time, d.matchCount, d.venue]));
+  });
+
+  // ===== 3. 출석 11명 → 상태 지정 → 분배, 이후 14 / 16 / 22 / 30명 =====
+  let n = 0;
+  const addUntil = async (target) => {
+    while (n < target) {
+      await register(ORDER[n][0], ORDER[n][1]);
+      n++;
+    }
+  };
+  await check('출석: 이미 출석한 이름은 목록에서 사라져 중복 등록 불가', async () => {
+    await addUntil(3);
+    await tap('[data-role="pick"]');
+    for (const [kind, name] of ORDER.slice(0, 3)) {
+      if (kind !== 'member') await tap(`.np [data-tab="${kind}"]`);
+      expect((await page.locator(`.np [data-name="${name}"]`).count()) === 0, `${name}이 다시 보임`);
+    }
+    await tap('.np .dlg-head > .btn');
+  });
+  await addUntil(11);
+  await check('늦참 1명 + 조퇴 3명 지정 (이름 터치 → 상태 → 경기 번호)', async () => {
+    await setStatus(11, 'late', 2);
+    await setStatus(2, 'early', 3);
+    await setStatus(5, 'early', 4);
+    await setStatus(8, 'early', 5);
+    const d = await day();
+    expect(d.attendees.filter((a) => a.status.type === 'late').length === 1 && d.attendees.filter((a) => a.status.type === 'early').length === 3, '상태 저장 안 됨');
+  });
+  for (const target of [11, 14, 16, 22, 30]) {
+    if (target === 22) {
+      // 16명 → 22명은 "출석 받기" 화면에서 받는다
+      await check('출석 받기 화면: 이름 선택만 되고 다른 정보는 바뀌지 않음', async () => {
+        const before = await day();
+        await tap('[data-role="attend"]');
+        await page.locator('.full .mode-attend').waitFor();
+        expect((await page.locator('.full [data-cell]:not([disabled])').count()) === 0, '라인업 칸이 눌림');
+        expect((await page.locator('.full [data-score]:not([disabled]), .full [data-refs]:not([disabled]), .full [data-match]:not([disabled])').count()) === 0, '스코어·심판 칸이 눌림');
+        expect((await page.locator('.full .c-name:not([disabled])').count()) === 0, '이름 메뉴가 열림');
+        expect((await page.locator('.full [data-role="auto"], .full [data-role="end"]').count()) === 0, '운영 버튼이 보임');
+        await page.locator('.full [data-cell="1-1"]').tap({ force: true }).catch(() => {});
+        while (n < 22) {
+          await page.locator('.full [data-role="pick"]').tap();
+          if (ORDER[n][0] !== 'member') await tap(`.np [data-tab="${ORDER[n][0]}"]`);
+          await tap(`.np [data-name="${ORDER[n][1]}"]`);
+          await tap(okBtn);
+          await page.locator('.np').waitFor({ state: 'detached' });
+          n++;
+        }
+        await shot('06-attend-mode');
+        const after = await day();
+        const info = (d) => JSON.stringify([d.date, d.time, d.venue, d.opponent, d.matchCount, d.matches, d.attendees.slice(0, 16)]);
+        expect(info(before) === info(after), '출석 외의 정보가 바뀜');
+        expect(after.attendees.length === 22, `출석 ${after.attendees.length}명`);
+        // 짧게 누르면 끝나지 않고, 길게 눌러야 끝난다
+        await tap('.full .hold');
+        expect((await page.locator('.full').count()) === 1, '짧게 눌렀는데 끝남');
+        const c = await center('.full .hold');
+        await touch('touchStart', [c]);
+        await sleep(1300);
+        await touch('touchEnd', []);
+        await page.locator('.full').waitFor({ state: 'detached' });
+        await sleep(500);
+        expect((await day()).attendees.length === 22, '끝내는 순간 아래 화면의 버튼이 눌림');
+        expect((await page.locator('.lt-foot .btn.warn', { hasText: '다시 분배' }).count()) === 1, '"다시 분배" 표시가 없음');
+      });
+    } else {
+      await addUntil(target);
+    }
+    await check(`자동 분배: 출석 ${target}명 (늦참 1 + 조퇴 3)`, async () => {
+      await distribute();
+      const d = await day();
+      expect(d.attendees.length === target, `출석 ${d.attendees.length}명`);
+      const rep = lineupReport(d);
+      consistent(d);
+      await tap('[data-match="1"]');
+      await shot(`04-distribute-${target}`);
+      return rep;
+    });
+  }
+  await check('출석 30명: 터치만으로 등록, 중복 없음, 31번째는 받지 않음', async () => {
+    const d = await day();
+    const keys = d.attendees.map((a) => a.kind + ':' + a.name);
+    expect(d.attendees.length === 30 && new Set(keys).size === 30, `출석 ${d.attendees.length}명, 서로 다른 이름 ${new Set(keys).size}`);
+    const by = (k) => d.attendees.filter((a) => a.kind === k).length;
+    expect((await page.locator('.app [data-role="pick"]').count()) === 0, '31번째 이름 선택이 보임');
+    expect(typingSeen === 0, '입력 칸이 나타남');
+    expect(toastOverlap === 0, `출석 알림이 이름 선택 버튼을 ${toastOverlap}번 가림`);
+    return `회원 ${by('member')} · 자주 오는 용병 ${by('regular')} · 새 용병 ${by('guest')} · 글자 입력 칸 0개`;
+  });
+
+  // ===== 4. 라인업 직접 고르기: 터치 순서 번호, 10명 제한, 취소 =====
+  await check('라인업 선택: 누른 순서대로 번호가 붙고 10명에서 멈추며 취소 가능', async () => {
+    // 4경기를 모두 비운 뒤 직접 고른다
+    let d = await day();
+    for (const id of [...d.matches[3].field]) {
+      const row = d.attendees.findIndex((a) => a.id === id) + 1;
+      await page.locator(`.app [data-cell="${row}-4"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await tap(`.app [data-cell="${row}-4"]`);
+    }
+    d = await day();
+    expect(d.matches[3].field.length === 0, '비우기 실패');
+    const gkRow = d.attendees.findIndex((a) => a.id === d.matches[3].gk) + 1;
+    const rows = [];
+    for (let r = 30; r >= 1 && rows.length < 11; r--) if (r !== gkRow && available(d.attendees[r - 1], 4)) rows.push(r);
+    for (const r of rows.slice(0, 10)) {
+      await page.locator(`.app [data-cell="${r}-4"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await tap(`.app [data-cell="${r}-4"]`);
+    }
+    d = await day();
+    expect(d.matches[3].field.join() === rows.slice(0, 10).map((r) => d.attendees[r - 1].id).join(), '번호가 누른 순서와 다름');
+    await page.locator(`.app [data-cell="${rows[10]}-4"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await tap(`.app [data-cell="${rows[10]}-4"]`); // 11번째
+    await page.locator('.toast.warn', { hasText: '10명' }).waitFor();
+    expect((await day()).matches[3].field.length === 10, '11명이 선택됨');
+    await shot('05-pick-order');
+    await tap(`.app [data-cell="${rows[2]}-4"]`); // 3번째로 고른 사람 취소
+    d = await day();
+    expect(d.matches[3].field.length === 9 && d.matches[3].field[2] === d.attendees[rows[3] - 1].id, '취소 뒤 번호가 당겨지지 않음');
+    const cnt = await page.locator(`.app [data-row="${rows[0]}"] .c-cnt`).innerText();
+    return `누적 출전 표시 예: ${cnt.replace(/\s+/g, '')} (4경기까지/전체)`;
+  });
+  await check('직접 고른 직후 말은 그라운드 가운데에 모여 있고, 안 뛰는 선수는 그라운드 밖', async () => {
+    const d = await day();
+    const m = d.matches[3];
+    for (const id of m.field) expect(m.pos[id].y >= 30 && m.pos[id].y <= 70 && m.pos[id].x >= 15 && m.pos[id].x <= 85, '가운데가 아님');
+    expect((await page.locator('.pitch [data-id]').count()) === m.field.length + 1, '그라운드 위 말 수가 다름');
+    const pitch = await page.locator('.pitch').boundingBox();
+    const chips = await page.locator('.bench .chip').count();
+    const first = await page.locator('.bench .chip').first().boundingBox();
+    expect(first.y >= pitch.y + pitch.height, '대기 선수가 그라운드 안에 있음');
+    await shot('05b-center-cluster');
+    return `그라운드 안 ${m.field.length + 1}명 · 그라운드 밖 대기 ${chips}명`;
+  });
+
+  // ===== 5. 그라운드: 말 이동, 맞바꾸기, 교체, 드롭다운 (두 해상도) =====
+  for (const [w, h] of [[1280, 800], [1180, 820]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await sleep(150);
+    const tag = `${w}x${h}`;
+    await check(`${tag}: 화면이 잘리지 않음`, async () => {
+      const o = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, w: innerWidth, h: innerHeight }));
+      expect(o.sw <= o.w && o.sh <= o.h, JSON.stringify(o));
+      const foot = await page.locator('.lt-foot').boundingBox();
+      expect(foot.y + foot.height <= h, '아래 버튼 줄이 잘림');
+    });
+    await check(`${tag}: 포메이션 드롭다운 → 자동 배치`, async () => {
+      await tap('[data-match="2"]');
+      await tap('.g-head .btn');
+      await shot(`07-${tag}-dropdown`);
+      await option(w === 1280 ? '4-3-3' : '3-5-2').tap();
+      const m = (await day()).matches[1];
+      expect(m.formation === (w === 1280 ? '4-3-3' : '3-5-2'), m.formation);
+      const ys = new Set(m.field.map((id) => Math.round(m.pos[id].y)));
+      expect(ys.size >= 3, '줄이 나뉘지 않음');
+    });
+    await check(`${tag}: 말을 끌어 위치 이동`, async () => {
+      let m = (await day()).matches[1];
+      const id = m.field[9];
+      const pitch = await page.locator('.pitch').boundingBox();
+      const to = { x: pitch.x + pitch.width * 0.5, y: pitch.y + pitch.height * 0.08 };
+      await drag(await center(`.pitch [data-id="${id}"]`), to, `08-${tag}-drag`);
+      m = (await day()).matches[1];
+      expect(Math.abs(m.pos[id].x - 50) < 3 && Math.abs(m.pos[id].y - 8) < 3, JSON.stringify(m.pos[id]));
+    });
+    await check(`${tag}: 말을 다른 말 위에 놓으면 자리 맞바꿈`, async () => {
+      let m = (await day()).matches[1];
+      const [a, b] = m.field;
+      const pa = m.pos[a], pb = m.pos[b];
+      await drag(await center(`.pitch [data-id="${a}"]`), await center(`.pitch [data-id="${b}"]`));
+      m = (await day()).matches[1];
+      expect(JSON.stringify([m.pos[a], m.pos[b]]) === JSON.stringify([pb, pa]), '자리가 바뀌지 않음');
+    });
+    await check(`${tag}: 대기 선수를 뛰는 선수 위로 끌면 교체, 표에도 반영`, async () => {
+      let d = await day();
+      let m = d.matches[1];
+      const out = m.field[4];
+      const inn = await page.locator('.bench .chip').first().getAttribute('data-id');
+      await drag(await center(`.bench [data-id="${inn}"]`), await center(`.pitch [data-id="${out}"]`), `09-${tag}-substitute`);
+      d = await day();
+      m = d.matches[1];
+      expect(m.field[4] === inn && !m.field.includes(out), '교체되지 않음');
+      const row = d.attendees.findIndex((a) => a.id === inn) + 1;
+      await page.locator(`.app [data-cell="${row}-2"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      expect((await page.locator(`.app [data-cell="${row}-2"] .cn`).innerText()) === '5', '표에 반영되지 않음');
+      expect((await page.locator(`.bench [data-id="${out}"]`).count()) === 1, '나간 선수가 대기에 없음');
+      consistent(d);
+      await shot(`10-${tag}-after`);
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await sleep(200);
+  await check('이전 경기 배치 가져오기', async () => {
+    await tap('[data-match="3"]');
+    await page.locator('.g-head .btn', { hasText: '이전 경기 배치' }).tap();
+    const d = await day();
+    expect(d.matches[2].formation === '3-5-2' && d.matches[2].formation === d.matches[1].formation, '포메이션이 넘어오지 않음');
+    const same = d.matches[2].field.filter((id) => d.matches[1].field.includes(id));
+    for (const id of same) expect(JSON.stringify(d.matches[2].pos[id]) === JSON.stringify(d.matches[1].pos[id]), '같은 선수의 위치가 다름');
+    consistent(d);
+  });
+  await check('보여주기: 버튼으로 가로 전체 화면, 이름 36px 이상, 수정 불가', async () => {
+    await tap('[data-match="2"]');
+    // 말(유니폼 + 이름 타원)은 이름 길이와 상관없이 같은 크기이고, 이름은 타원 밖으로 나가지 않는다
+    const tokens = (scope) =>
+      page.evaluate((scope) => {
+        const r1 = (v) => Math.round(v * 10) / 10;
+        return [...document.querySelectorAll(scope + ' .pitch .tk')].map((tk) => {
+          const c = tk.getBoundingClientRect();
+          const pill = tk.querySelector('.tk-name');
+          const nm = pill.querySelector('em');
+          const pr = pill.getBoundingClientRect();
+          const t = nm.getBoundingClientRect();
+          return {
+            w: r1(c.width),
+            h: r1(c.height),
+            pw: r1(pr.width),
+            ph: r1(pr.height),
+            spill: t.left < pr.left + 2 || t.right > pr.right - 2,
+            units: parseFloat(tk.style.getPropertyValue('--u')),
+            font: parseFloat(getComputedStyle(nm).fontSize),
+            name: nm.textContent,
+            no: tk.querySelector('.tk-no')?.textContent ?? '',
+            kit: getComputedStyle(tk.querySelector('.tk-kit'), '::before').backgroundImage,
+          };
+        });
+      }, scope);
+    const numbers = (await readDb()).roster.numbers;
+    const same = (list, where) => {
+      expect(list.length === 11, `${where}: 말 ${list.length}개`);
+      const f = list[0];
+      expect(list.every((t) => t.w === f.w && t.h === f.h && t.pw === f.pw && t.ph === f.ph), `${where}: 말 크기가 서로 다름 ${JSON.stringify(list.map((t) => [t.w, t.h, t.pw]))}`);
+      expect(list.every((t) => !t.spill), `${where}: 이름이 타원 밖으로 나감`);
+      expect(list.every((t) => t.kit.includes('kit')), `${where}: 유니폼 그림이 없음`);
+      // 등번호: 명단에 번호가 있는 선수는 그 번호, 없는 선수(새 용병 등)는 비워 둔다(GK는 "GK")
+      expect(list.every((t) => t.no === (numbers[t.name] ?? '') || (t.no === 'GK' && !numbers[t.name])), `${where}: 등번호가 명단과 다름 ${JSON.stringify(list.map((t) => [t.name, t.no]))}`);
+      expect(list.some((t) => /^\d+$/.test(t.no)), `${where}: 등번호가 보이는 말이 없음`);
+    };
+    same(await tokens('.app'), '편집 화면');
+    await page.locator('.g-head .btn', { hasText: '보여주기' }).tap();
+    await page.locator('.show').waitFor();
+    const shown = await tokens('.show');
+    same(shown, '보여주기');
+    // 한글 3글자까지는 36px, 더 긴 이름만 줄어든다
+    const size = Math.max(...shown.map((t) => t.font));
+    expect(size >= 36, `이름 글자 ${size}px`);
+    expect(shown.every((t) => t.units > 3 || t.font >= 36), `짧은 이름이 36px보다 작음 ${JSON.stringify(shown)}`);
+    const before = JSON.stringify((await day()).matches[1].pos);
+    const id = (await day()).matches[1].field[0];
+    const c = await center(`.show [data-id="${id}"]`);
+    await drag(c, { x: c.x + 150, y: c.y + 60 });
+    expect(JSON.stringify((await day()).matches[1].pos) === before, '보여주기에서 말이 움직임');
+    await shot('11-show');
+    await page.locator('.show .btn').tap();
+    return `이름 글자 ${size}px · 말 ${shown[0].w}x${shown[0].h}px(모두 같은 크기) · 등번호 ${shown.filter((t) => /^\d+$/.test(t.no)).length}명`;
+  });
+  await check('크게 보기: 22명 × 6경기를 스크롤 없이, 칸 수정 가능', async () => {
+    await tap('[data-role="count"]');
+    await option('6경기').tap();
+    await tap('[data-role="big"]');
+    await page.locator('.full .mode-big').waitFor();
+    const fit = await page.evaluate(() => {
+      const rows = document.querySelector('.full .lt-rows');
+      const r22 = document.querySelector('.full [data-row="22"]').getBoundingClientRect();
+      const box = rows.getBoundingClientRect();
+      return { visible: r22.bottom <= box.bottom + 0.5, cols: document.querySelectorAll('.full [data-row="1"] [data-cell]').length, h: Math.round(r22.height) };
+    });
+    expect(fit.visible && fit.cols === 6, JSON.stringify(fit));
+    await shot('12-big');
+    await page.locator('.full .lt-bar .btn').tap();
+    return `22번째 줄까지 보임 · 줄 높이 ${fit.h}px`;
+  });
+
+  // ===== 6. 6경기 기록 =====
+  await distribute();
+  const SCORES = [[2, 1], [0, 0], [8, 3], [1, 2], [3, 3], [1, 0]];
+  await check('6경기 스코어·득점자·도움 입력 (득점 수 = 득점자 줄 수 = 합계)', async () => {
+    let total = 0, opp = 0;
+    for (let i = 0; i < 6; i++) {
+      await tap(`.app [data-score="${i + 1}"]`);
+      await noTyping();
+      await tap(`.sd [data-pad="gt-${SCORES[i][0]}"]`);
+      await tap(`.sd [data-pad="opp-${SCORES[i][1]}"]`);
+      expect((await page.locator('.sd .g-row').count()) === SCORES[i][0], `${i + 1}경기 득점자 줄 수`);
+      for (let g = 1; g <= SCORES[i][0]; g++) {
+        if (i === 2 && g === 8) continue; // 한 줄은 일부러 "미지정"으로 둔다
+        await tap(`.sd [data-scorer="${g}"]`);
+        if (i === 4 && g === 3) await option('상대 자책골').tap();
+        else await page.locator('.gs .gs-opt').nth((g * 3) % 10).tap();
+        if (i === 4 && g === 3) {
+          expect(await page.locator(`.sd [data-assist="${g}"]`).isDisabled(), '자책골인데 도움을 고를 수 있음');
+          continue;
+        }
+        await tap(`.sd [data-assist="${g}"]`);
+        if (g % 2) await option('없음').tap();
+        else await page.locator('.gs .gs-opt').nth(2 + ((g * 5) % 9)).tap();
+      }
+      if (i === 2) {
+        const m = await page.evaluate(() => {
+          const r = document.querySelector('.sd .sd-right');
+          const hs = [...document.querySelectorAll('.sd .g-row .sel-btn')].map((b) => b.getBoundingClientRect().height);
+          const dlg = document.querySelector('.sd').getBoundingClientRect();
+          return { scroll: r.scrollHeight > r.clientHeight + 1, minH: Math.min(...hs), inView: dlg.top >= 0 && dlg.bottom <= innerHeight };
+        });
+        expect(!m.scroll && m.minH >= 48 && m.inView, '8골 화면: ' + JSON.stringify(m));
+        await shot('13-score-8goals');
+      }
+      total += SCORES[i][0];
+      opp += SCORES[i][1];
+      const d = await day();
+      expect(consistent(d) === total, '합계 불일치');
+      expect((await page.locator('[data-role="total"]').innerText()).replace(/\s+/g, '') === `${total}:${opp}`, '위쪽 합계 스코어 불일치');
+      if (i < 5) await tap('.sd [data-role="confirm-match"]');
+      await tap('.sd .dlg-head > .btn');
+    }
+    const d = await day();
+    expect(d.matches[2].goals[7].scorer === '', '미지정 줄이 없음');
+    return `합계 ${total} : ${opp} · 득점자 줄 ${d.matches.slice(0, 6).reduce((s, m) => s + m.goals.length, 0)}개`;
+  });
+  await check('득점을 줄이면 입력한 줄이 사라진다고 확인을 받음', async () => {
+    await tap('.app [data-score="6"]');
+    await tap('.sd [data-pad="gt-3"]');
+    await tap('.sd [data-scorer="3"]');
+    await page.locator('.gs .gs-opt').nth(1).tap();
+    await tap('.sd [data-pad="gt-1"]');
+    await page.locator('.cf', { hasText: '줄일까요' }).waitFor();
+    await tap('.cf .cf-btns .btn:first-child'); // 취소
+    expect((await day()).matches[5].gt === 3, '취소했는데 줄어듦');
+    await tap('.sd [data-pad="gt-1"]');
+    await tap(okBtn);
+    const d = await day();
+    expect(d.matches[5].gt === 1 && d.matches[5].goals.length === 1, '줄이기 실패');
+    await tap('.sd .dlg-head > .btn');
+  });
+  await check('확정한 경기는 라인업·기록·말이 잠기고, 풀면 다시 수정 가능', async () => {
+    let d = await day();
+    const before = JSON.stringify(d.matches[0]);
+    const row = d.attendees.findIndex((a) => !d.matches[0].field.includes(a.id) && d.matches[0].gk !== a.id && available(a, 1)) + 1;
+    await page.locator(`.app [data-cell="${row}-1"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await tap(`.app [data-cell="${row}-1"]`);
+    const c = await center(`.pitch [data-id="${d.matches[0].field[0]}"]`);
+    await drag(c, { x: c.x + 80, y: c.y + 40 });
+    await tap('.app [data-score="1"]');
+    expect(await page.locator('.sd [data-pad="gt-5"]').isDisabled(), '확정 경기 스코어가 눌림');
+    expect(JSON.stringify((await day()).matches[0]) === before, '확정 경기가 바뀜');
+    await tap('.sd [data-role="confirm-match"]'); // 확정 풀기
+    await tap('.sd [data-pad="opp-2"]');
+    expect((await day()).matches[0].opp === 2, '풀었는데 수정 안 됨');
+    await tap('.sd [data-pad="opp-1"]');
+    await tap('.sd [data-role="confirm-match"]');
+    await tap('.sd .dlg-head > .btn');
+  });
+  await check('심판·GK 지정 (한 창에서 주심·부심1·부심2·GK)', async () => {
+    await tap('.app [data-refs="6"]');
+    await tap('.rd [data-ref="0"]');
+    const labels = await page.locator('.gs .gs-opt').allInnerTexts();
+    const firstGroup = await page.locator('.gs .gs-group').first().innerText();
+    expect(labels[0] === '없음' && labels[1] === '상대 팀' && firstGroup.includes('쉬는'), '없음·상대 팀·쉬는 선수 순서가 아님: ' + labels.slice(0, 3).join(','));
+    await page.locator('.gs .gs-opt').nth(2).tap(); // 쉬는 선수 중 첫 번째
+    await tap('.rd [data-ref="1"]');
+    await option('상대 팀').tap();
+    const d = await day();
+    expect(d.matches[5].refs[0] && d.matches[5].refs[1] === '@opp' && d.matches[5].refs[2] === '', JSON.stringify(d.matches[5].refs));
+    await shot('14-refs');
+    await tap('.rd .dlg-head > .btn');
+  });
+
+  // ===== 7. 삭제 · 순번 이동 · 되돌리기 =====
+  await check('출석자 삭제: 확인 후 삭제, 라인업·기록이 어긋나지 않음', async () => {
+    let d = await day();
+    const m = d.matches[5];
+    const scorer = m.goals[0].scorer;
+    const row = d.attendees.findIndex((a) => a.id === scorer) + 1;
+    await page.locator(`.app [data-row="${row}"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await tap(`.app [data-row="${row}"] .c-name`);
+    await tap('.pm [data-role="delete"]');
+    await page.locator('.cf', { hasText: '라인업이나 기록' }).waitFor();
+    await tap(okBtn);
+    d = await day();
+    expect(d.attendees.length === 29 && !d.attendees.some((a) => a.id === scorer), '삭제되지 않음');
+    expect(d.matches[5].goals[0].scorer === '' && d.matches[5].gt === 1, '기록 처리 오류');
+    const total = consistent(d);
+    expect((await page.locator('[data-role="total"]').innerText()).startsWith(String(total)), '합계가 달라짐');
+    return `29명 · 합계 ${total}골 유지 · 삭제된 선수의 득점은 "미지정"`;
+  });
+  await check('되돌리기: 방금 삭제한 출석자가 원래 자리로 복구', async () => {
+    await tap('[data-role="undo"]');
+    const d = await day();
+    expect(d.attendees.length === 30 && d.matches[5].goals[0].scorer !== '', '복구되지 않음');
+    consistent(d);
+  });
+  await check('순번 이동: 뒤 순번이 밀리고 라인업·기록은 같은 사람을 가리킴', async () => {
+    let d = await day();
+    const id = d.attendees[19].id;
+    const matches = JSON.stringify(d.matches);
+    await page.locator('.app [data-row="20"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await tap('.app [data-row="20"] .c-name');
+    await tap('.pm [data-role="move"]');
+    await option('3번').tap();
+    d = await day();
+    expect(d.attendees[2].id === id && d.attendees.length === 30, '이동되지 않음');
+    expect(JSON.stringify(d.matches) === matches, '라인업·기록이 바뀜');
+    consistent(d);
+    await tap('.pm .dlg-head > .btn');
+  });
+
+  // ===== 8. 오프라인 =====
+  await check('오프라인 사용 준비 완료 표시 + 앱 버전 표시', async () => {
+    await tap('[data-role="admin"]');
+    await tap('.ad [data-tab="app"]');
+    await page.locator('[data-role="offline-state"]', { hasText: '오프라인 사용 준비 완료' }).waitFor({ timeout: 15000 });
+    const v = (await page.locator('[data-role="version"]').innerText()).trim();
+    await shot('15-app-info');
+    await tap('.ad .dlg-head > .btn');
+    return `버전 ${v.replace(/\s+/g, ' ')}`;
+  });
+  const snapshot = JSON.stringify(await readDb());
+  await check('인터넷을 끊고 다시 열어도 화면과 데이터가 그대로', async () => {
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.locator('.app [data-row="30"]').waitFor();
+    expect(JSON.stringify(await readDb()) === snapshot, '데이터가 달라짐');
+    expect(await page.evaluate(() => document.fonts.check('16px Pretendard')), '글꼴이 없음');
+  });
+  await check('오프라인에서 입력 → 브라우저를 완전히 껐다 켜도 유지', async () => {
+    await tap('.app [data-score="6"]');
+    await tap('.sd [data-pad="opp-4"]');
+    await tap('.sd .dlg-head > .btn');
+    await sleep(200);
+    await ctx.close();
+    ctx = await launch();
+    await ctx.setOffline(true);
+    ctx.setDefaultTimeout(8000);
+    page = ctx.pages()[0] || (await ctx.newPage());
+    watch(page);
+    await page.goto(url);
+    await page.locator('.app [data-row="30"]').waitFor();
+    const d = await day();
+    expect(d.matches[5].opp === 4 && d.attendees.length === 30, '재시작 뒤 데이터가 다름');
+    expect((await page.locator('.app [data-score="6"]').innerText()).replace(/\s+/g, '') === '1:4', '화면 표시가 다름');
+    await shot('16-offline-restart');
+  });
+
+  // ===== 9. 경기 종료 · 결과 파일 · 결과 화면 (오프라인 상태 그대로) =====
+  let firstId = '';
+  await check('경기 종료: 빠진 항목을 알려줌', async () => {
+    await tap('[data-role="end"]');
+    const items = await page.locator('.ed .ed-list li').allInnerTexts();
+    expect(items.some((t) => t.includes('확정하지 않은 경기: 6경기')) && items.some((t) => t.includes('3경기: 득점자 미지정 1골')), items.join(' / '));
+    await shot('17-end');
+    return items.slice(0, 4).join(' / ');
+  });
+  const parse = (file) => {
+    const buf = fs.readFileSync(file);
+    expect(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, 'BOM 없음');
+    return buf.toString('utf8').slice(1).split('\r\n').filter(Boolean).map((l) => l.split(','));
+  };
+  await check('결과 파일 저장 (오프라인, CSV 1개, 고유번호·수정 1차)', async () => {
+    const [dl] = await Promise.all([page.waitForEvent('download'), tap('[data-role="save-result"]')]);
+    const name = dl.suggestedFilename();
+    const file = path.join(OUT, 'result-1.csv');
+    await dl.saveAs(file);
+    const rows = parse(file);
+    const info = Object.fromEntries(rows.filter((r) => r[0] === '정보').map((r) => [r[1], r[2]]));
+    const d = await day();
+    firstId = d.id;
+    expect(/^GTFC_\d{6}_상대팀A\.csv$/.test(name), name);
+    expect(info['고유번호'] === d.id && info['수정차수'] === '1' && info['상대팀'] === '상대팀A', JSON.stringify(info));
+    const count = (k) => rows.filter((r) => r[0] === k).length;
+    expect(count('경기') === 6 && count('출석') === 30 && count('심판') === 6 && count('득점') === 15, JSON.stringify([count('경기'), count('출석'), count('심판'), count('득점')]));
+    expect(rows.filter((r) => r[0] === '라인업' && r[5] === '필드').length === d.matches.reduce((s, m) => s + m.field.length, 0), '라인업 줄 수');
+    expect(d.savedRev === 1, '저장 표시 안 됨');
+    return `${name} · ${rows.length}줄 · 고유번호 ${'X'.repeat(4)}-${'X'.repeat(4)} 형식 · 수정 1차`;
+  });
+  await check('수정 후 다시 저장: 고유번호 그대로, 수정 차수만 +1', async () => {
+    await tap('.ed .dlg-head > .btn');
+    await tap('.app [data-score="6"]');
+    await tap('.sd [data-pad="opp-0"]');
+    await tap('.sd [data-role="confirm-match"]');
+    await tap('.sd .dlg-head > .btn');
+    await tap('[data-role="end"]');
+    await page.locator('.ed .ed-state.warn', { hasText: '내용이 바뀌었습니다' }).waitFor();
+    const [dl] = await Promise.all([page.waitForEvent('download'), tap('[data-role="save-result"]')]);
+    const file = path.join(OUT, 'result-2.csv');
+    await dl.saveAs(file);
+    const info = Object.fromEntries(parse(file).filter((r) => r[0] === '정보').map((r) => [r[1], r[2]]));
+    expect(info['고유번호'] === firstId && info['수정차수'] === '2', JSON.stringify(info));
+    // 내용이 그대로면 다시 저장해도 차수가 오르지 않는다
+    const [dl2] = await Promise.all([page.waitForEvent('download'), tap('[data-role="save-result"]')]);
+    const file3 = path.join(OUT, 'result-3.csv');
+    await dl2.saveAs(file3);
+    const info3 = Object.fromEntries(parse(file3).filter((r) => r[0] === '정보').map((r) => [r[1], r[2]]));
+    expect(info3['수정차수'] === '2', '내용이 같은데 차수가 오름');
+  });
+  await check('결과 화면: 흰 바탕 한 화면(스크롤 없음), 고유번호·수정 차수 표시', async () => {
+    await tap('[data-role="result-screen"]');
+    await page.locator('.rs').waitFor();
+    const m = await page.evaluate(() => {
+      const rs = document.querySelector('.rs');
+      const last = [...document.querySelectorAll('.rs-tbl tr')].pop().getBoundingClientRect();
+      const mt = document.querySelector('.rs-legend').getBoundingClientRect();
+      return { bg: getComputedStyle(rs).backgroundColor, fit: last.bottom <= innerHeight && mt.bottom <= innerHeight && rs.scrollHeight <= rs.clientHeight + 1, text: rs.querySelector('.rs-id').innerText };
+    });
+    expect(m.bg === 'rgb(255, 255, 255)' && m.fit, JSON.stringify(m));
+    expect(m.text.includes(firstId) && m.text.includes('2차'), m.text);
+    await shot('18-result-screen');
+    await page.locator('.rs .btn').tap();
+  });
+
+  // ===== 10. 보관 규칙 =====
+  await check('최근 4경기일만 보관 · 결과 파일을 저장하지 않은 경기는 지우지 않음', async () => {
+    // 2번째 경기일은 저장하지 않고, 3~6번째는 저장한 뒤 7번째를 시작한다
+    const ids = [firstId];
+    for (let k = 2; k <= 7; k++) {
+      await tap('[data-role="admin"]');
+      await tap('.ad [data-tab="days"]');
+      await tap('[data-role="new-day"]');
+      if (await page.locator('.cf').count()) await tap(okBtn);
+      await page.locator('.ad').waitFor({ state: 'detached' });
+      await register('guest', '용병1');
+      const d = await day();
+      ids.push(d.id);
+      if (k >= 3 && k <= 6) {
+        await tap('[data-role="end"]');
+        const [dl] = await Promise.all([page.waitForEvent('download'), tap('[data-role="save-result"]')]);
+        await dl.cancel().catch(() => {});
+        await tap('.ed .dlg-head > .btn');
+      }
+    }
+    const all = await readDb();
+    const left = Object.keys(all).filter((k) => k.startsWith('day:')).map((k) => k.slice(4));
+    const expectLeft = [ids[1], ids[3], ids[4], ids[5], ids[6]]; // 최근 4경기일(오늘 포함) + 오래됐지만 미저장인 1개
+    expect(left.sort().join() === expectLeft.sort().join(), `남은 경기일 ${left.length}개`);
+    expect(all['day:' + ids[1]].savedRev === 0 && all['day:' + ids[1]].attendees.length === 1, '미저장 경기가 손상됨');
+    expect(new Set(ids).size === 7, '고유번호 중복');
+    await tap('[data-role="admin"]');
+    await tap('.ad [data-tab="days"]');
+    expect((await page.locator(`.ad [data-day="${ids[1]}"] .tag.warn`, { hasText: '결과 파일 미저장' }).count()) === 1, '"결과 파일 미저장" 표시 없음');
+    await shot('19-days');
+    // 최근 경기 다시 열기
+    await page.locator(`.ad [data-day="${ids[5]}"] [data-role="open-day"]`).tap();
+    expect((await day()).id === ids[5], '다시 열기 실패');
+    return `7경기일 중 ${left.length}개 보관: 최근 4경기일 + 오래된 미저장 1개 (오래된 저장본 2개는 자동 삭제)`;
+  });
+
+  // ===== 11. 새 버전: 자동으로 바뀌지 않고 버튼을 눌렀을 때만 적용 =====
+  await check('새 버전은 자동 적용되지 않고 "새 버전 적용"을 눌렀을 때만 바뀜 (데이터 유지)', async () => {
+    await tap('.ad .dlg-head > .btn').catch(() => {});
+    await ctx.setOffline(false);
+    await page.reload();
+    await page.locator('.app [data-role="admin"]').waitFor();
+    const before = JSON.stringify(await readDb());
+    await page.evaluate(() => void (window.__sameDocument = true));
+    const sw = path.join(DIST, 'sw.js');
+    fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace(/const VERSION = "([^"]+)"/, 'const VERSION = "$1-next"'));
+    await tap('[data-role="admin"]');
+    await tap('.ad [data-tab="app"]');
+    await page.locator('.ad-app .btn', { hasText: '새 버전 확인' }).tap();
+    await page.locator('[data-role="apply-update"]').waitFor({ timeout: 15000 });
+    await sleep(800);
+    expect(await page.evaluate(() => window.__sameDocument === true), '버튼을 누르기 전에 화면이 새로 열림');
+    await shot('20-update-ready');
+    await tap('[data-role="apply-update"]');
+    await page.waitForFunction(() => window.__sameDocument !== true, null, { timeout: 15000 });
+    await page.locator('.app [data-role="admin"]').waitFor();
+    const version = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      return new Promise((resolve) => {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = (e) => resolve(e.data.version);
+        reg.active.postMessage({ type: 'STATUS' }, [ch.port2]);
+      });
+    });
+    expect(String(version).endsWith('-next'), '새 버전으로 바뀌지 않음: ' + version);
+    expect(JSON.stringify(await readDb()) === before, '적용 뒤 데이터가 달라짐');
+    expect((await page.locator('.topbar .btn', { hasText: '새 버전' }).count()) === 0, '적용 뒤에도 새 버전 표시가 남음');
+  });
+
+  await check('실행 중 오류 없음', async () => {
+    const bad = errors.filter((e) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR/.test(e));
+    expect(bad.length === 0, bad.slice(0, 2).join(' | '));
+  });
+
+  await ctx.close();
+  server.close();
+  const fail = results.filter((r) => !r.ok).length;
+  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 2));
+  console.log(`\n${results.length - fail}/${results.length} 통과 · 캡처: ${OUT}`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(2);
+});
