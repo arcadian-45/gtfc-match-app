@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { todayIso } from '../model/day';
 import { totals } from '../model/names';
-import type { MatchDay } from '../model/types';
+import { DEFAULT_TEAM_SIZE, type MatchDay } from '../model/types';
 import { canUndo, mutate, undo, useStore } from '../store/store';
 import { matchCountFlow, opponentFlow, timeFlow, venueFlow } from './actions';
 import { openLayer, Overlay, toast } from './host';
@@ -96,7 +96,13 @@ export function TopBar({ day, onAdmin }: { day: MatchDay; onAdmin: () => void })
       <Field k="시간" v={day.time} onClick={timeFlow} role="time" />
       <Field k="경기장" v={day.venue} onClick={venueFlow} role="venue" />
       <Field k="상대 팀" v={day.opponent || '선택'} onClick={opponentFlow} warn={!day.opponent} role="opponent" />
-      <Field k="경기 수" v={`${day.matchCount}경기`} onClick={matchCountFlow} role="count" />
+      <Field
+        k={day.teamSize === DEFAULT_TEAM_SIZE ? '경기 수' : `${day.teamSize}대${day.teamSize}`}
+        v={`${day.matchCount}경기`}
+        onClick={matchCountFlow}
+        warn={day.teamSize !== DEFAULT_TEAM_SIZE}
+        role="count"
+      />
       <div class="tb-score">
         <span class="team">GT FC</span>
         <span class="num" data-role="total">

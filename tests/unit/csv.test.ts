@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bodyHash, decodeBytes, mergeRoster, nextRev, parseCsv, parseRoster, resultCsv, resultFileName, rosterCsv, splitNames, splitPlayers, syncRoster } from '../../src/model/csv';
-import { isBlank, newDay, setGoal, setScore } from '../../src/model/day';
+import { isBlank, newDay, setGoal, setScore, setTeamSize, substitute } from '../../src/model/day';
 import { DEMO_ROSTER } from '../../src/model/demo';
-import { distribute } from '../../src/model/lineup';
+import { distribute, fieldCount, restingIds } from '../../src/model/lineup';
 import { NO_ASSIST, OWN_GOAL, type MatchDay } from '../../src/model/types';
 import { KEEP_DAYS, pruneDays } from '../../src/store/store';
 import { mixedDay } from './helpers';
@@ -44,10 +44,40 @@ describe('결과 파일', () => {
     expect(rows.find((r) => r[0] === '출석' && r[1] === '9')![4]).toBe('홍, "길동"');
     expect(rows.filter((r) => r[0] === '출석' && r[5] === '조퇴').length).toBe(3);
     expect(rows.filter((r) => r[0] === '출석' && r[5] === '늦참').length).toBe(1);
+    expect(rows[0]).toEqual(['형식', 'GTFC-RESULT', '2']);
+    expect(info['경기인원']).toBe('11');
     expect(rows.filter((r) => r[0] === '라인업' && r[1] === '1' && r[5] === '필드').length).toBe(10);
+    expect(rows.filter((r) => r[0] === '라인업' && r[6] !== '').length).toBe(0);
     expect(rows.filter((r) => r[0] === '라인업' && r[5] === 'GK').length).toBe(5);
     expect(rows.filter((r) => r[0] === '심판').length).toBe(5);
     expect(resultFileName(d)).toBe('GTFC_261219_상대팀A.csv');
+  });
+
+  it('경기 인원과 경기 중 교체가 결과 파일에 남는다', () => {
+    const d = mixedDay(16);
+    setTeamSize(d, 10);
+    Object.assign(d, distribute(d));
+    const m = d.matches[0];
+    const out = m.field[1];
+    const sub = restingIds(d, 0)[0];
+    const gk = m.gk;
+    const sub2 = restingIds(d, 0)[1];
+    substitute(d, 0, sub, out, true);
+    substitute(d, 0, sub2, gk, true);
+    const name = (id: string) => d.attendees.find((a) => a.id === id)!.name;
+    const rows = parseCsv(resultCsv(d, 1, '1.1.0', new Date(2026, 11, 19, 9, 5)));
+    expect(rows.find((r) => r[0] === '정보' && r[1] === '경기인원')![2]).toBe('10');
+    const l1 = rows.filter((r) => r[0] === '라인업' && r[1] === '1');
+    expect(l1.filter((r) => r[5] === '필드' && r[6] !== '나감').length).toBe(9);
+    expect(l1.find((r) => r[4] === name(sub))).toEqual(['라인업', '1', '2', String(d.attendees.findIndex((a) => a.id === sub) + 1), name(sub), '필드', '들어옴']);
+    expect(l1.find((r) => r[4] === name(out))!.slice(2)).toEqual(['', String(d.attendees.findIndex((a) => a.id === out) + 1), name(out), '필드', '나감']);
+    expect(l1.find((r) => r[4] === name(sub2))!.slice(5)).toEqual(['GK', '들어옴']);
+    expect(l1.find((r) => r[4] === name(gk))!.slice(5)).toEqual(['GK', '나감']);
+    // 출석 줄의 출전 수에도 나간 선수의 그 경기가 들어 있다
+    const att = (id: string) => rows.find((r) => r[0] === '출석' && r[2] === name(id))!;
+    expect(Number(att(out)[7])).toBe(fieldCount(d, out));
+    expect(fieldCount(d, out, 0)).toBe(1);
+    expect(Number(att(gk)[8])).toBeGreaterThanOrEqual(1);
   });
 
   it('내용을 고쳐 다시 저장하면 고유번호는 그대로이고 수정 차수만 오른다', () => {

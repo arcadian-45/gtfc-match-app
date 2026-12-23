@@ -1,11 +1,11 @@
 // 왼쪽: 선택한 경기의 그라운드. 출전 선수의 말은 그라운드 안에, 안 뛰는 선수의 말은 그라운드 밖(아래)에 둔다.
 import { useRef, useState } from 'preact/hooks';
-import { addToFieldAt, movePos, sendToBench, substitute, swapOnPitch } from '../model/day';
-import { fieldCount, restingIds } from '../model/lineup';
+import { addToFieldAt, movePos, recordSub, sendToBench, substitute, swapOnPitch } from '../model/day';
+import { fieldCount, fieldSize, restingIds, subOut } from '../model/lineup';
 import { findAttendee, jerseyNo, nameOf, shortName } from '../model/names';
 import { NONE, type MatchDay } from '../model/types';
 import { mutate, useStore } from '../store/store';
-import { copyPrevFlow, formationFlow } from './actions';
+import { copyPrevFlow, formationFlow, subFlow } from './actions';
 import { toast } from './host';
 import { Pitch, Token } from './Pitch';
 
@@ -36,6 +36,7 @@ const HIT = 40; // 다른 말 위에 놓았다고 보는 거리(px)
 export function Ground({ day, mi, onShow }: Props) {
   const { roster } = useStore();
   const match = day.matches[mi];
+  const size = fieldSize(day);
   const rest = restingIds(day, mi);
   const refs = refSummary(day, mi);
   const pitchRef = useRef<HTMLDivElement>(null);
@@ -125,11 +126,21 @@ export function Ground({ day, mi, onShow }: Props) {
     }
     if (d.over !== 'pitch') return;
     if (d.target) {
+      const outName = shortName(findAttendee(day, d.target)!);
+      const inName = shortName(findAttendee(day, d.id)!);
       mutate((x) => substitute(x, mi, d.id, d.target));
+      // 경기 전 라인업 변경이 기본이고, 경기 중에 바꾼 것이면 한 번 눌러 교체로 남긴다
+      toast(`${outName} 자리에 ${inName}`, {
+        action: '경기 중 교체로 기록',
+        onAction: () => {
+          mutate((x) => void recordSub(x, mi, d.target, d.id));
+          toast(`교체: ${outName} → ${inName} · 둘 다 출전으로 기록`);
+        },
+      });
       return;
     }
-    if (match.field.length >= 10) {
-      toast('필드 10명이 모두 찼습니다. 바꿀 선수 위에 놓으면 교체됩니다', { tone: 'warn' });
+    if (match.field.length >= size) {
+      toast(`필드 ${size}명이 모두 찼습니다. 바꿀 선수 위에 놓으면 바뀝니다`, { tone: 'warn' });
       return;
     }
     mutate((x) => void addToFieldAt(x, mi, d.id, p));
@@ -148,6 +159,9 @@ export function Ground({ day, mi, onShow }: Props) {
         <button class="btn sm" disabled={mi === 0} onClick={() => copyPrevFlow(mi)}>
           이전 경기 배치
         </button>
+        <button class="btn sm" onClick={() => subFlow(mi)} data-role="sub">
+          교체
+        </button>
         <span class="sp" />
         <button class="btn sm soft" onClick={onShow}>
           보여주기
@@ -162,7 +176,7 @@ export function Ground({ day, mi, onShow }: Props) {
         </span>
         <span class="sp" />
         <span>
-          필드 <b class={match.field.length === 10 ? '' : 'warn'}>{match.field.length}/10</b>
+          필드 <b class={match.field.length === size ? '' : 'warn'}>{match.field.length}/{size}</b>
         </span>
         {match.confirmed && <span class="tag ok">확정</span>}
       </div>
@@ -194,7 +208,7 @@ export function Ground({ day, mi, onShow }: Props) {
             return (
               <div
                 key={id}
-                class={`chip ${drag?.moved && drag.id === id ? 'dragging' : ''}`}
+                class={`chip ${drag?.moved && drag.id === id ? 'dragging' : ''} ${subOut(match, id) ? 'off' : ''}`}
                 data-id={id}
                 onPointerDown={(e) => begin(id, 'bench', e)}
               >

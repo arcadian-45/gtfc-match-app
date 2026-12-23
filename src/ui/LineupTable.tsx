@@ -1,6 +1,6 @@
 // 오른쪽: 출석·라인업 표. 같은 표를 메인 화면, "크게 보기", "출석 받기"에서 함께 쓴다.
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { cellState, fieldCount, matchWarning } from '../model/lineup';
+import { cellState, fieldCount, fieldSize, matchWarning } from '../model/lineup';
 import { nameOf } from '../model/names';
 import { MAX_ATTENDEES, NONE, NO_ASSIST, OWN_GOAL, type Attendee, type MatchDay } from '../model/types';
 import { setSel } from '../store/store';
@@ -133,7 +133,7 @@ export function LineupTable(props: Props) {
                 {m.confirmed ? (
                   <span class="tag ok">확정</span>
                 ) : w.any && (picked > 0 || m.gk) ? (
-                  <span class="tag warn">{picked !== 10 ? `${picked}명` : 'GK 없음'}</span>
+                  <span class="tag warn">{picked !== fieldSize(day) ? `${picked}명` : 'GK 없음'}</span>
                 ) : null}
               </button>
             );
@@ -218,6 +218,7 @@ export function LineupTable(props: Props) {
                     <button key={mi} class={cls} disabled={readonly} onClick={() => tapCell(mi, a.id)} data-cell={`${i + 1}-${mi + 1}`}>
                       {st === 'field' && <span class={`cn ${m.pins[a.id] === 'in' ? 'picked' : ''}`}>{m.field.indexOf(a.id) + 1}</span>}
                       {st === 'gk' && <span class="gkc">GK</span>}
+                      {st === 'sub' && <span class="subc">교체</span>}
                       {st === 'late' && '늦참'}
                       {st === 'early' && '조퇴'}
                       {st === 'rest' && m.pins[a.id] === 'out' && <span class="pin" />}

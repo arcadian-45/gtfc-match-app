@@ -4,6 +4,7 @@ import {
   addAttendee,
   applyFormation,
   clearPins,
+  clearSub,
   copyPrevPositions,
   hasDataBeyond,
   isBlank,
@@ -17,14 +18,16 @@ import {
   setRealName,
   setScore,
   setStatus,
+  setTeamSize,
+  substitute,
   todayIso,
   toggleCell,
   wouldDropGoals,
 } from '../model/day';
 import { FORMATIONS } from '../model/formations';
-import { distribute, isAvailable, restingIds } from '../model/lineup';
+import { distribute, fieldCount, fieldSize, isAvailable, restingIds } from '../model/lineup';
 import { findAttendee, label, shortName } from '../model/names';
-import { NO_ASSIST, NONE, OPP, OWN_GOAL, type Formation, type Kind, type MatchDay, type Status } from '../model/types';
+import { DEFAULT_TEAM_SIZE, NO_ASSIST, NONE, OPP, OWN_GOAL, TEAM_SIZES, type Formation, type Kind, type MatchDay, type Status } from '../model/types';
 import { APP_VERSION, canShareFiles, pickFile, readFile, saveFile, shareFile } from '../platform';
 import { current, getState, mutate, mutateBoth, mutateRoster, setSel, startNewDay, undo, venueOptions } from '../store/store';
 import { confirmBox, pick, promptText, toast, type Option, type OptionGroup } from './host';
@@ -136,7 +139,6 @@ export function renameTo(id: string, kind: Kind, name: string): void {
 // ---------- 라인업 ----------
 
 const TOGGLE_MSG: Record<string, string> = {
-  full: '필드 10명을 모두 골랐습니다. 다른 선수를 먼저 빼 주세요',
   locked: '확정된 경기입니다. 스코어 칸에서 확정을 풀면 고칠 수 있습니다',
   away: '이 경기에는 나올 수 없는 선수입니다(늦참·조퇴)',
   gk: '이 경기의 GK입니다. 심판·GK 칸에서 바꿀 수 있습니다',
@@ -150,7 +152,48 @@ export function tapCell(mi: number, id: string): void {
     mutate((x) => void toggleCell(x, mi, id));
     return;
   }
-  toast(TOGGLE_MSG[res], { tone: 'warn' });
+  if (res === 'sub') return void clearSubFlow(mi, id);
+  const full = `필드 ${fieldSize(d)}명을 모두 골랐습니다. 다른 선수를 먼저 빼 주세요`;
+  toast(res === 'full' ? full : TOGGLE_MSG[res], { tone: 'warn' });
+}
+
+// ---------- 경기 중 교체 ----------
+
+/** "경기 중 교체" 버튼: 나가는 선수 → 들어가는 선수를 차례로 고른다. 둘 다 그 경기에 뛴 것으로 남는다. */
+export async function subFlow(mi: number): Promise<void> {
+  const d = current();
+  const m = d.matches[mi];
+  if (m.confirmed) return void toast(TOGGLE_MSG.locked, { tone: 'warn' });
+  const playing = [...m.field, ...(m.gk ? [m.gk] : [])];
+  const bench = restingIds(d, mi);
+  if (playing.length === 0) return void toast('먼저 이 경기에 뛸 선수를 골라 주세요', { tone: 'warn' });
+  if (bench.length === 0) return void toast('대기 선수가 없어 교체할 수 없습니다', { tone: 'warn' });
+  const name = (id: string) => shortName(findAttendee(d, id)!);
+  const out = await pick({
+    title: `${mi + 1}경기 교체 · 나가는 선수`,
+    groups: [{ options: playing.map((id) => ({ value: id, label: name(id), sub: m.gk === id ? 'GK' : undefined })) }],
+  });
+  if (!out) return;
+  const inn = await pick({
+    title: `${name(out)} 대신 들어가는 선수`,
+    groups: [{ options: bench.map((id) => ({ value: id, label: name(id), sub: `${fieldCount(d, id, mi)}경기 출전` })) }],
+  });
+  if (!inn) return;
+  mutate((x) => substitute(x, mi, inn, out, true));
+  toast(`교체: ${name(out)} → ${name(inn)} · 둘 다 출전으로 기록`, { action: '되돌리기', onAction: () => undo() });
+}
+
+/** 표에서 "교체" 칸을 눌렀을 때: 잘못 넣은 교체 기록을 지운다. */
+async function clearSubFlow(mi: number, id: string): Promise<void> {
+  const a = findAttendee(current(), id);
+  if (!a) return;
+  const ok = await confirmBox({
+    title: `${shortName(a)} · ${mi + 1}경기 교체로 나간 선수`,
+    body: '교체 기록을 지울까요? 지우면 이 경기에 뛰지 않은 것으로 바뀝니다.',
+    ok: '교체 기록 지우기',
+    danger: true,
+  });
+  if (ok === true) mutate((x) => clearSub(x, mi, id));
 }
 
 export async function autoDistributeFlow(): Promise<void> {
@@ -184,7 +227,7 @@ export async function autoDistributeFlow(): Promise<void> {
     Object.assign(x, distribute(x));
   });
   const after = current();
-  const short = after.matches.slice(0, after.matchCount).some((m) => !m.confirmed && (m.field.length < 10 || !m.gk));
+  const short = after.matches.slice(0, after.matchCount).some((m) => !m.confirmed && (m.field.length < fieldSize(after) || !m.gk));
   toast(short ? '분배했습니다. 인원이 모자란 경기는 있는 인원으로 채웠습니다' : '분배했습니다', {
     action: '되돌리기',
     onAction: () => undo(),
@@ -276,9 +319,10 @@ export function confirmMatch(mi: number, v: boolean): void {
 // ---------- 경기 정보 ----------
 
 const TIMES = [
-  '06:00~08:00', '06:00~09:00', '07:00~09:00', '07:00~10:00', '08:00~10:00', '08:00~11:00',
-  '09:00~11:00', '10:00~12:00', '12:00~14:00', '14:00~16:00', '16:00~18:00', '18:00~20:00',
-  '19:00~21:00', '20:00~22:00',
+  '06:00~09:00', '06:00~08:00', '06:00~08:30', '07:00~09:00',
+  '07:00~10:00', '08:00~10:00', '08:00~11:00', '09:00~11:00',
+  '10:00~12:00', '12:00~14:00', '14:00~16:00', '16:00~18:00',
+  '18:00~20:00', '19:00~21:00', '20:00~22:00',
 ];
 
 export async function timeFlow(): Promise<void> {
@@ -324,13 +368,20 @@ export async function opponentFlow(): Promise<void> {
 export async function matchCountFlow(): Promise<void> {
   const d = current();
   const v = await pick({
-    title: '전체 경기 수',
-    value: String(d.matchCount),
+    title: '경기 수 · 경기 인원',
+    value: [`n${d.matchCount}`, `s${d.teamSize}`],
     cols: 6,
-    groups: [{ options: [1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `${n}경기` })) }],
+    groups: [
+      { title: '전체 경기 수', options: [1, 2, 3, 4, 5, 6].map((n) => ({ value: `n${n}`, label: `${n}경기` })) },
+      {
+        title: '경기 인원 · 상대 인원이 모자랄 때만 바꿉니다',
+        options: TEAM_SIZES.map((s) => ({ value: `s${s}`, label: `${s}대${s}`, sub: s === DEFAULT_TEAM_SIZE ? '기본' : `필드 ${s - 1}명 + GK` })),
+      },
+    ],
   });
   if (v === undefined) return;
-  const n = Number(v);
+  if (v.startsWith('s')) return teamSizeChange(Number(v.slice(1)));
+  const n = Number(v.slice(1));
   if (n < d.matchCount && hasDataBeyond(d, n)) {
     const ok = await confirmBox({
       title: `${n}경기로 줄일까요?`,
@@ -341,6 +392,15 @@ export async function matchCountFlow(): Promise<void> {
     if (ok !== true) return;
   }
   mutate((x) => setMatchCount(x, n));
+}
+
+function teamSizeChange(size: number): void {
+  const d = current();
+  if (size === d.teamSize) return;
+  mutate((x) => setTeamSize(x, size));
+  const lined = d.matches.slice(0, d.matchCount).some((m) => !m.confirmed && m.field.length > 0);
+  const what = size === DEFAULT_TEAM_SIZE ? '11대11(기본)' : `${size}대${size}`;
+  toast(`경기 인원 ${what}${lined ? ' · "다시 분배"를 눌러 주세요' : ''}`, { action: '되돌리기', onAction: () => undo() });
 }
 
 // ---------- 결과 파일 ----------

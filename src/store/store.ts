@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { decodeBytes, emptyRoster, parseRoster, syncRoster } from '../model/csv';
 import { isBlank, newDay, todayIso } from '../model/day';
 import { demoDay, DEMO_ROSTER } from '../model/demo';
-import { DEFAULT_VENUE, type MatchDay, type Roster } from '../model/types';
+import { DEFAULT_TEAM_SIZE, DEFAULT_VENUE, type MatchDay, type Roster } from '../model/types';
 import { dbGetAll, dbWrite } from './db';
 
 export const KEEP_DAYS = 4;
@@ -98,6 +98,13 @@ const meta = () => ({ currentId: state.currentId, sel: state.sel });
 
 // ---------- 시작 ----------
 
+/** 예전 버전에서 저장한 경기일에 나중에 생긴 항목(경기 인원, 교체 기록)을 채운다. */
+function upgradeDay(d: MatchDay): MatchDay {
+  d.teamSize ??= DEFAULT_TEAM_SIZE;
+  for (const m of d.matches) m.subs ??= [];
+  return d;
+}
+
 /**
  * 앱에 함께 들어 있는 기본 명단(public/roster.csv). 설치하면 오프라인 파일로 함께 저장되므로
  * 태블릿마다 명단 파일을 따로 넘길 필요가 없다. 새 버전을 적용해야 새 명단이 보인다.
@@ -142,7 +149,7 @@ export async function init(): Promise<void> {
   }
   const days = Object.keys(all)
     .filter((k) => k.startsWith('day:'))
-    .map((k) => all[k] as MatchDay);
+    .map((k) => upgradeDay(all[k] as MatchDay));
   const m = (all.meta as { currentId?: string; sel?: number }) ?? {};
   let currentId = m.currentId && days.some((d) => d.id === m.currentId) ? m.currentId : '';
   if (!currentId && days.length) currentId = sortDays(days)[0].id;

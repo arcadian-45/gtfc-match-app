@@ -34,6 +34,13 @@ export interface Goal {
   assist: string; // attendee id | NO_ASSIST | NONE(미지정)
 }
 
+/** 경기 중 교체 1건. 나간 선수도 그 경기에 뛴 것으로 센다. */
+export interface Sub {
+  out: string; // 나간 선수 attendee id
+  in: string; // 들어온 선수 attendee id (그 선수를 지웠으면 '')
+  gk: boolean; // GK 교체인지
+}
+
 export interface Match {
   field: string[]; // 필드 출전 attendee id. 배열 순서 = 선택(터치)한 순서 = 원 안의 번호
   gk: string; // attendee id | NONE
@@ -46,6 +53,7 @@ export interface Match {
   confirmed: boolean;
   formation: Formation;
   pos: Record<string, Pos>; // 그라운드 위 말 위치
+  subs: Sub[]; // 경기 중 교체 기록(순서대로)
 }
 
 export interface MatchDay {
@@ -59,6 +67,7 @@ export interface MatchDay {
   venue: string;
   opponent: string;
   matchCount: number; // 1~6
+  teamSize: number; // 경기 인원(GK 포함). 기본 11, 상대 인원이 모자랄 때만 줄인다
   attendees: Attendee[]; // 순서가 곧 출석 순번
   matches: Match[]; // 항상 6개를 유지하고 matchCount까지만 사용
   stale: boolean; // 분배 뒤 출석/상태가 바뀌어 "다시 분배"가 필요한지
@@ -67,6 +76,8 @@ export interface MatchDay {
 
 export const MAX_ATTENDEES = 30;
 export const MAX_MATCHES = 6;
+export const DEFAULT_TEAM_SIZE = 11;
+export const TEAM_SIZES = [11, 10, 9, 8]; // 11대11 ~ 8대8
 
 export interface Roster {
   members: string[]; // 회원

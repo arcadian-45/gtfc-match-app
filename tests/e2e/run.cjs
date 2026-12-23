@@ -880,6 +880,125 @@ const ORDER = [];
     expect((await page.locator('.topbar .btn', { hasText: '새 버전' }).count()) === 0, '적용 뒤에도 새 버전 표시가 남음');
   });
 
+  // ===== 경기 인원, 경기 중 교체, 시간 목록 (저장하지 않는 예시 화면에서 확인) =====
+  {
+    const main = page;
+    page = await ctx.newPage();
+    watch(page);
+    await page.goto(url + '?demo=16');
+    await page.locator('.app [data-match="4"]').waitFor();
+    await page.locator('.app [data-match="4"]').tap(); // 아직 확정하지 않은 4경기
+    const colCount = (mno) => page.locator(`.app [data-cell$="-${mno}"] .cn`).count();
+    const fieldText = async () => (await page.locator('.app .g-refs').innerText()).replace(/\s+/g, ' ').match(/필드 (\d+\/\d+)/)[1];
+    const rowWith = (mno, n) =>
+      page.evaluate(([mno, n]) => {
+        const c = [...document.querySelectorAll(`.app [data-cell$="-${mno}"]`)].find((el) => el.querySelector('.cn')?.innerText === String(n));
+        return c ? Number(c.dataset.cell.split('-')[0]) : 0;
+      }, [mno, n]);
+    const total = async (row) => Number((await page.locator(`.app [data-row="${row}"] .c-cnt i`).innerText()).replace('/', ''));
+    const toastGone = () => page.locator('.toast').waitFor({ state: 'detached', timeout: 8000 });
+
+    await check('경기 인원: 기본은 11대11, 10대10으로 바꾸면 필드 9명으로 나누고 그 이상은 고를 수 없음', async () => {
+      expect((await page.locator('[data-role="count"] .k').innerText()) === '경기 수', '기본 표시가 다름');
+      expect((await fieldText()) === '10/10', '기본 인원이 필드 10명이 아님: ' + (await fieldText()));
+      await tap('[data-role="count"]');
+      expect((await page.locator('.gs .gs-opt.on').allInnerTexts()).map((t) => t.split('\n')[0]).join(',') === '5경기,11대11', '지금 값 표시가 다름');
+      await shot('23-team-size-pick');
+      await option('10대10').tap();
+      expect((await page.locator('[data-role="count"] .k').innerText()) === '10대10', '맨 위 줄에 바뀐 인원이 보이지 않음');
+      expect((await fieldText()) === '10/9' && (await colCount(4)) === 10, '인원을 바꾸자마자 라인업이 달라짐');
+      expect((await page.locator('[data-role="auto"]').innerText()) === '다시 분배', '"다시 분배" 표시가 없음');
+      await tap('[data-role="auto"]');
+      await tap(okBtn);
+      await sleep(300);
+      expect((await fieldText()) === '9/9', '분배 뒤 필드: ' + (await fieldText()));
+      for (const mno of [3, 4, 5]) expect((await colCount(mno)) === 9, `${mno}경기 필드 ${await colCount(mno)}명`);
+      expect((await colCount(1)) === 10 && (await colCount(2)) === 10, '확정한 경기가 바뀜');
+      expect((await page.locator('.app .hc.mno .tag.warn').count()) === 0, '인원 경고가 남아 있음');
+      // 쉬는 선수의 칸을 눌러도 9명을 넘지 않는다
+      const rest = await page.locator('.bench .chip').first().getAttribute('data-id');
+      await page.locator(`.app [data-cell="${rest.slice(1)}-4"]`).tap();
+      expect(/필드 9명을 모두/.test(await page.locator('.toast').innerText()), '안내가 다름');
+      expect((await colCount(4)) === 9, '9명을 넘겨 선택됨');
+      await shot('24-team-size-10');
+      await toastGone();
+      // 다시 11대11로
+      await tap('[data-role="count"]');
+      await option('11대11').tap();
+      expect((await page.locator('[data-role="count"] .k').innerText()) === '경기 수' && (await fieldText()) === '9/10', '기본으로 돌아오지 않음');
+      await tap('[data-role="auto"]');
+      await tap(okBtn);
+      await sleep(300);
+      expect((await fieldText()) === '10/10' && (await colCount(5)) === 10, '11대11 분배가 다름');
+      await toastGone();
+      return '10대10 → 필드 9명 · 11대11 → 필드 10명';
+    });
+
+    await check('경기 중 교체: "교체" 버튼으로 바꾸면 나간 선수와 들어온 선수 모두 출전으로 남음', async () => {
+      const rowOut = await rowWith(4, 3);
+      const inn = await page.locator('.bench .chip').first().getAttribute('data-id');
+      const rowIn = Number(inn.slice(1));
+      const before = { out: await total(rowOut), inn: await total(rowIn) };
+      await tap('[data-role="sub"]');
+      await shot('25-sub-out');
+      await page.locator('.gs .gs-opt').nth(2).tap(); // 고른 순서 3번 선수가 나간다
+      await page.locator('.gs .gs-opt').first().tap(); // 대기 첫 번째 선수가 들어간다
+      await sleep(250);
+      expect(/^교체: .+ → .+ · 둘 다 출전/.test(await page.locator('.toast').innerText()), '교체 알림이 다름');
+      expect((await page.locator(`.app [data-cell="${rowOut}-4"] .subc`).count()) === 1, '표에 "교체" 표시가 없음');
+      expect((await page.locator(`.app [data-cell="${rowIn}-4"] .cn`).innerText()) === '3', '들어온 선수가 자리를 물려받지 않음');
+      expect((await total(rowOut)) === before.out && (await total(rowIn)) === before.inn + 1, '출전 수가 기대와 다름');
+      expect((await fieldText()) === '10/10' && (await page.locator(`.pitch [data-id="${inn}"]`).count()) === 1, '그라운드에 반영되지 않음');
+      expect((await page.locator(`.bench .chip.off[data-id="a${rowOut}"]`).count()) === 1, '나간 선수가 대기에 표시되지 않음');
+      await shot('26-sub-done');
+      // 잘못 넣었으면 표의 "교체" 칸을 눌러 지운다
+      await page.locator(`.app [data-cell="${rowOut}-4"]`).tap();
+      await tap(okBtn);
+      await sleep(200);
+      expect((await page.locator('.app .subc').count()) === 0 && (await total(rowOut)) === before.out - 1, '교체 기록이 지워지지 않음');
+      await tap('[data-role="undo"]');
+      await sleep(200);
+      expect((await page.locator('.app .subc').count()) === 1 && (await total(rowOut)) === before.out, '되돌리기로 복구되지 않음');
+      await toastGone();
+      return `나간 선수 ${before.out}경기 그대로 · 들어온 선수 ${before.inn} → ${before.inn + 1}경기`;
+    });
+
+    await check('끌어서 바꾼 뒤 "경기 중 교체로 기록"을 누르면 교체로 남고, 누르지 않으면 라인업 변경', async () => {
+      const row1 = await rowWith(4, 1);
+      const row2 = await rowWith(4, 2);
+      const chips = await page.locator('.bench .chip:not(.off)').evaluateAll((els) => els.map((e) => e.dataset.id));
+      const t1 = await total(row1);
+      const t2 = await total(row2);
+      // 누르지 않으면: 나간 선수는 이 경기에 뛰지 않은 것이 된다
+      await drag(await center(`.bench [data-id="${chips[0]}"]`), await center(`.pitch [data-id="a${row1}"]`));
+      expect((await page.locator('.toast .toast-btn').innerText()) === '경기 중 교체로 기록', '기록 버튼이 없음');
+      await toastGone();
+      expect((await total(row1)) === t1 - 1 && (await page.locator('.app .subc').count()) === 1, '라인업 변경이 교체로 기록됨');
+      // 누르면: 둘 다 출전
+      await drag(await center(`.bench [data-id="${chips[1]}"]`), await center(`.pitch [data-id="a${row2}"]`));
+      await tap('.toast .toast-btn');
+      await sleep(200);
+      expect((await total(row2)) === t2 && (await page.locator(`.app [data-cell="${row2}-4"] .subc`).count()) === 1, '교체로 기록되지 않음');
+      expect((await page.locator('.app .subc').count()) === 2, '교체 표시 수가 다름');
+      return '기록 버튼을 누른 교체만 출전으로 남음';
+    });
+
+    await check('시간 목록: 06:00~09:00이 기본이고 06:00~08:30을 고를 수 있음', async () => {
+      await toastGone().catch(() => {});
+      expect((await page.locator('[data-role="time"] .vt').innerText()) === '06:00~09:00', '기본 시간이 다름');
+      await tap('[data-role="time"]');
+      const times = await page.locator('.gs .gs-opt').allInnerTexts();
+      expect(times.length === 15 && times[0] === '06:00~09:00', '시간 목록: ' + times.length);
+      for (const t of ['06:00~08:00', '06:00~08:30', '07:00~09:00', '08:00~10:00']) expect(times.includes(t), t + ' 없음');
+      await option('06:00~08:30').tap();
+      expect((await page.locator('[data-role="time"] .vt').innerText()) === '06:00~08:30', '시간이 바뀌지 않음');
+      return `${times.length}개`;
+    });
+
+    await page.close();
+    page = main;
+  }
+
   // ===== 앱에 들어 있는 기본 명단 =====
   const publish = (rows, tag) => {
     fs.writeFileSync(path.join(DIST, 'roster.csv'), [['구분', '이름', '등번호'], ...rows].map((r) => r.join(',')).join('\r\n'));
