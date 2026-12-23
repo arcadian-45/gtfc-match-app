@@ -42,7 +42,7 @@ export function demoDay(n: number): MatchDay {
     attendees[n - 2].status = { type: 'late', from: 2 };
     attendees[3].status = { type: 'early', from: 5 };
   }
-  let day: MatchDay = { ...newDay(DEMO_ROSTER, '2026-12-19'), id: 'DEMO-0001', opponent: DEMO_ROSTER.opponents[0], attendees };
+  let day: MatchDay = { ...newDay(DEMO_ROSTER, '2026-12-19'), matchCount: 5, id: 'DEMO-0001', opponent: DEMO_ROSTER.opponents[0], attendees };
   if (n >= 22) {
     // 용병 한 명이 전 경기 GK를 맡는 경우
     for (let i = 0; i < day.matchCount; i++) {

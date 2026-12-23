@@ -2,6 +2,7 @@
 import { formationSlots, GK_POS, layout } from './formations';
 import { fieldSize, isAvailable, subOut, syncPositions } from './lineup';
 import {
+  DEFAULT_MATCH_COUNT,
   DEFAULT_TEAM_SIZE,
   DEFAULT_TIME,
   DEFAULT_VENUE,
@@ -61,7 +62,7 @@ export function newDay(roster: Roster, date = todayIso()): MatchDay {
     time: DEFAULT_TIME,
     venue: roster.venues.includes(DEFAULT_VENUE) ? DEFAULT_VENUE : (roster.venues[0] ?? DEFAULT_VENUE),
     opponent: '',
-    matchCount: 5,
+    matchCount: DEFAULT_MATCH_COUNT,
     teamSize: DEFAULT_TEAM_SIZE,
     attendees: [],
     matches: Array.from({ length: MAX_MATCHES }, emptyMatch),
