@@ -9,7 +9,7 @@ import { importRosterFlow, newDayFlow, registerFlow, renameTo } from './actions'
 import { Admin } from './Admin';
 import { EndDialog } from './EndDialog';
 import { Ground } from './Ground';
-import { confirmBox, Host, toast } from './host';
+import { clearToast, confirmBox, Host, toast } from './host';
 import { LineupTable } from './LineupTable';
 import { NamePicker } from './NamePicker';
 import { PlayerMenu } from './PlayerMenu';
@@ -120,7 +120,10 @@ export function App() {
       day={day}
       sel={sel}
       mode={mode}
-      onPick={() => setDlg({ type: 'pick' })}
+      onPick={() => {
+        clearToast(); // 앞사람의 출석 알림(취소 버튼)이 이름 목록을 가리지 않게 닫는다
+        setDlg({ type: 'pick' });
+      }}
       onName={(id) => setDlg({ type: 'menu', id })}
       onScore={(mi) => setDlg({ type: 'score', mi })}
       onRefs={(mi) => setDlg({ type: 'refs', mi })}

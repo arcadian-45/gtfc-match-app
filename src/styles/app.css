@@ -1422,35 +1422,39 @@ button:disabled {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  /* 맨 위 줄 높이 안에 띄운다: 아래쪽 "이름 선택"·운영 버튼, 이름 목록, 스코어 창을 가리지 않는다 */
+  top: 4px;
   transform: translateX(-50%);
   z-index: 90;
   background: var(--ink);
   color: #fff;
-  border-radius: 16px;
-  padding: 10px 12px 10px 20px;
-  min-height: 56px;
+  border-radius: 14px;
+  padding: 4px 4px 4px 18px;
+  min-height: 48px;
   max-width: calc(100vw - 32px);
   display: flex;
   align-items: center;
-  gap: 16px;
-  font-size: 17px;
+  gap: 14px;
+  font-size: 16px;
   font-weight: 700;
+  white-space: nowrap;
   box-shadow: 0 6px 24px rgba(16, 24, 40, 0.28);
 }
 .toast.warn {
   background: var(--red);
 }
 .toast > span {
-  padding-right: 8px;
+  padding-right: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .toast-btn {
-  height: 44px;
-  padding: 0 20px;
-  border-radius: 12px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
   background: #fff;
   color: var(--ink);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 800;
   flex: none;
 }
@@ -2105,4 +2109,14 @@ button:disabled {
 }
 .ad-info b.ok {
   color: var(--blue);
+}
+
+/* 보여주기·결과 화면에서는 손가락을 움직여도 화면이 밀리지 않게 한다 */
+.show,
+.rs {
+  touch-action: none;
+}
+.hold.ready .hold-bar {
+  transform: scaleX(1);
+  transition: none;
 }

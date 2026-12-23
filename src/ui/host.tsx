@@ -63,6 +63,7 @@ export function Host() {
   useEffect(() => {
     const s = () => force((n) => n + 1);
     subs.add(s);
+    s(); // 구독하기 전에 열린 창이나 알림이 있으면 놓치지 않도록 한 번 더 그린다
     return () => {
       subs.delete(s);
     };
@@ -251,32 +252,45 @@ function TextPrompt(o: { title: string; value?: string; placeholder?: string; ok
 // ---------- 길게 누르는 버튼(오터치 방지) ----------
 
 export function HoldButton({ label, onDone, ms = 1000, cls = '' }: { label: string; onDone: () => void; ms?: number; cls?: string }) {
-  const [holding, setHolding] = useState(false);
+  const [state, setState] = useState<'idle' | 'holding' | 'ready'>('idle');
   const timer = useRef(0);
-  const stop = () => {
+  const ready = useRef(false);
+  const cancel = () => {
     clearTimeout(timer.current);
-    setHolding(false);
+    ready.current = false;
+    setState('idle');
+  };
+  // 다 채운 뒤 손을 뗄 때 끝낸다. 화면이 바뀌는 순간 아래에 있던 버튼이 눌리지 않도록 잠깐 터치를 막는다.
+  const release = () => {
+    if (!ready.current) return cancel();
+    cancel();
+    const swallow = (e: Event) => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    window.addEventListener('click', swallow, true);
+    window.setTimeout(() => window.removeEventListener('click', swallow, true), 400);
+    window.setTimeout(onDone, 30);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <button
-      class={`btn hold ${holding ? 'holding' : ''} ${cls}`}
+      class={`btn hold ${state === 'idle' ? '' : 'holding'} ${state === 'ready' ? 'ready' : ''} ${cls}`}
       style={{ '--hold-ms': `${ms}ms` } as Record<string, string>}
       onPointerDown={(e) => {
         (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-        setHolding(true);
+        setState('holding');
         timer.current = window.setTimeout(() => {
-          setHolding(false);
-          onDone();
+          ready.current = true;
+          setState('ready');
         }, ms);
       }}
-      onPointerUp={stop}
-      onPointerCancel={stop}
-      onPointerLeave={stop}
+      onPointerUp={release}
+      onPointerCancel={cancel}
       onContextMenu={(e) => e.preventDefault()}
     >
       <i class="hold-bar" />
-      <span>{label}</span>
+      <span>{state === 'ready' ? '손을 떼면 끝납니다' : label}</span>
     </button>
   );
 }

@@ -57,9 +57,12 @@ export function getState(): State {
 
 export function useStore(): State {
   const [, force] = useState(0);
+  const seen = state;
   useEffect(() => {
     const l = () => force((n) => n + 1);
     listeners.add(l);
+    // 화면이 그려진 뒤 구독하기 전에 값이 바뀌었으면(첫 불러오기가 빨리 끝난 경우) 한 번 더 그린다
+    if (state !== seen) l();
     return () => {
       listeners.delete(l);
     };

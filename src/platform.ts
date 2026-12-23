@@ -93,14 +93,16 @@ export function pickFile(): Promise<File | null> {
     input.type = 'file';
     input.style.display = 'none';
     input.dataset.role = 'roster-file';
-    input.onchange = () => {
-      resolve(input.files?.[0] ?? null);
+    let done = false;
+    const finish = (file: File | null) => {
+      if (done) return;
+      done = true;
+      resolve(file);
       input.remove();
     };
-    input.addEventListener('cancel', () => {
-      resolve(null);
-      input.remove();
-    });
+    input.addEventListener('change', () => finish(input.files?.[0] ?? null));
+    // 일부 브라우저는 파일을 넘기기 직전에 '취소'를 먼저 알리므로 잠깐 기다렸다가 닫는다
+    input.addEventListener('cancel', () => window.setTimeout(() => finish(input.files?.[0] ?? null), 600));
     document.body.appendChild(input);
     input.click();
   });

@@ -75,6 +75,15 @@ export function Ground({ day, mi, onShow }: Props) {
     dragRef.current = d;
     setDrag(d);
 
+    // 끄는 동안에는 브라우저의 스크롤·튕김 제스처를 막는다(막지 않으면 손을 뗀 직후의 첫 터치가 무시될 수 있다)
+    const block = (ev: TouchEvent) => ev.preventDefault();
+    document.addEventListener('touchmove', block, { passive: false });
+    const release = () => {
+      document.removeEventListener('touchmove', block);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', end);
+      el.removeEventListener('pointercancel', cancel);
+    };
     const move = (ev: PointerEvent) => {
       const cur = dragRef.current;
       if (!cur || ev.pointerId !== e.pointerId) return;
@@ -85,9 +94,7 @@ export function Ground({ day, mi, onShow }: Props) {
     };
     const end = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return;
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', end);
-      el.removeEventListener('pointercancel', cancel);
+      release();
       const cur = dragRef.current;
       dragRef.current = null;
       setDrag(null);
@@ -95,9 +102,7 @@ export function Ground({ day, mi, onShow }: Props) {
     };
     const cancel = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return;
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', end);
-      el.removeEventListener('pointercancel', cancel);
+      release();
       dragRef.current = null;
       setDrag(null);
     };
