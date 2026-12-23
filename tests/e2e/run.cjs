@@ -659,6 +659,26 @@ const ORDER = [];
     await shot('10b-goal-marks');
     return `득점 ${scorers}명 · 도움 ${assisters}명 표시`;
   });
+  await check('경기 띠: 띠끼리 붙지 않고, 머리칸의 이름표·상태 표시("GK 없음"까지)가 칸 안에 들어간다', async () => {
+    const r = await page.evaluate(() => {
+      const hs = [...document.querySelectorAll('.app .hc.mno[data-match]')];
+      const inner = (h) => { const c = h.getBoundingClientRect(), s = getComputedStyle(h); return { left: c.left + parseFloat(s.paddingLeft), right: c.right - parseFloat(s.paddingRight) }; };
+      let gap = 99, room = 99;
+      for (let i = 1; i < hs.length; i++) gap = Math.min(gap, inner(hs[i]).left - inner(hs[i - 1]).right);
+      // 가장 긴 상태 표시를 모든 칸에 넣어 본다
+      const added = [];
+      for (const h of hs) if (!h.querySelector('.tag')) { const t = document.createElement('span'); t.className = 'tag warn'; t.textContent = 'GK 없음'; h.querySelector('.mpill').append(t); added.push(t); }
+      for (const h of hs) { const b = inner(h), p = h.querySelector('.mpill').getBoundingClientRect(); room = Math.min(room, p.left - b.left, b.right - p.right); }
+      added.forEach((t) => t.remove());
+      const sel = document.querySelector('.app .cell.sel');
+      return { n: hs.length, gap, room, clip: getComputedStyle(sel).backgroundClip, circle: getComputedStyle(document.querySelector('.app .cn')).backgroundColor };
+    });
+    expect(r.gap >= 3.5, `띠 사이 틈 ${r.gap}`);
+    expect(r.room >= 0, `머리칸 밖으로 ${-r.room}px 넘침`);
+    expect(r.clip === 'content-box', '칸 배경이 띠 모양으로 잘리지 않음');
+    expect(r.circle !== 'rgb(255, 255, 255)', '순번 원이 흰색');
+    return `${r.n}경기 · 띠 사이 ${r.gap.toFixed(1)}px · 머리칸 여유 ${r.room.toFixed(1)}px`;
+  });
   await check('득점을 줄이면 입력한 줄이 사라진다고 확인을 받음', async () => {
     await tap('.app [data-score="6"]');
     await tap('.sd [data-pad="gt-3"]');
