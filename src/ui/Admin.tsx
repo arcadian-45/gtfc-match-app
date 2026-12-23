@@ -5,6 +5,7 @@ import { isBlank } from '../model/day';
 import { totals } from '../model/names';
 import type { RosterList } from '../model/types';
 import { APP_VERSION, BUILD_ID } from '../platform';
+import { isIos, promptInstall } from '../pwa/install';
 import { applyUpdate, checkForUpdate } from '../pwa/register';
 import { deleteDay, getState, KEEP_DAYS, mutateBoth, mutateRoster, openDay, sortDays, useStore } from '../store/store';
 import { exportRosterFlow, importRosterFlow, newDayFlow } from './actions';
@@ -251,6 +252,22 @@ function AppTab() {
     });
   };
   const p = s.pwa;
+  const install = async () => {
+    const r = await promptInstall();
+    if (r === 'accepted') toast('설치했습니다 · 홈 화면의 GT FC 아이콘으로 열어 주세요', { ms: 5000 });
+    else if (r === 'unavailable') toast('설치 창을 열지 못했습니다. 브라우저 메뉴의 "홈 화면에 추가"를 눌러 주세요', { tone: 'warn' });
+  };
+  // 홈 화면 설치 상태: 앱으로 열려 있음 / 방금 설치함 / 버튼으로 설치 가능 / 직접 추가해야 함
+  const installState = p.standalone
+    ? '홈 화면 앱으로 실행 중'
+    : p.installed
+      ? '설치됨 · 홈 화면 아이콘으로 열어 주세요'
+      : p.installable
+        ? '설치할 수 있습니다'
+        : '브라우저로 여는 중';
+  const installNote = isIos()
+    ? '아이패드는 Safari의 공유 버튼(네모에서 화살표가 나가는 모양) → "홈 화면에 추가"를 눌러 주세요.'
+    : '설치 버튼이 보이지 않으면 Chrome으로 열어 오른쪽 위 ⋮ → "홈 화면에 추가" → "설치"를 눌러 주세요. "바로가기 만들기"로 추가하면 주소창이 그대로 보입니다.';
   return (
     <div class="ad-app">
       <div class="ad-info">
@@ -274,7 +291,25 @@ function AppTab() {
           <span>새 버전</span>
           <b>{p.updateReady ? '새 버전이 준비됐습니다' : '적용할 새 버전 없음'}</b>
         </div>
+        <div class="wide">
+          <span>홈 화면 설치</span>
+          <b class={p.standalone ? 'ok' : ''} data-role="install-state">
+            {installState}
+          </b>
+        </div>
       </div>
+      {!p.standalone && (
+        <div class="ad-row">
+          {p.installable && (
+            <button class="btn primary" onClick={install} data-role="install">
+              홈 화면에 설치
+            </button>
+          )}
+          <span class="ed-note">
+            {p.installable ? '홈 화면에 설치하면 주소창 없이 화면 전체로 열립니다.' : p.installed ? '이 브라우저 창은 닫고 홈 화면의 GT FC 아이콘으로 열어 주세요.' : installNote}
+          </span>
+        </div>
+      )}
       <div class="ad-row">
         {p.updateReady ? (
           <button class="btn primary" onClick={applyUpdate} data-role="apply-update">
