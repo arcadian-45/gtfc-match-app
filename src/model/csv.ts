@@ -1,7 +1,7 @@
 // 결과 파일(경기 1일치)과 명단 파일의 CSV 형식. 형식 설명은 CLAUDE.md에 있다.
 import { fieldCount, gkCount, subOut } from './lineup';
 import { findAttendee, totals } from './names';
-import { NONE, NO_ASSIST, OPP, OWN_GOAL, type Attendee, type MatchDay, type Roster, type RosterList } from './types';
+import { NONE, NO_ASSIST, OPP, OWN_GOAL, ROLE_LABEL, type Attendee, type MatchDay, type Role, type Roster, type RosterList } from './types';
 
 export const APP_FORMAT = 'GTFC-RESULT';
 export const FORMAT_VERSION = '2';
@@ -131,11 +131,12 @@ export function resultFileName(d: MatchDay): string {
 // ---------- 명단 파일 ----------
 
 export function rosterCsv(r: Roster): string {
-  const rows: string[][] = [['구분', '이름', '등번호']];
-  for (const n of r.members) rows.push(['회원', n, r.numbers[n] ?? '']);
-  for (const n of r.regulars) rows.push(['용병', n, r.numbers[n] ?? '']);
-  for (const n of r.opponents) rows.push(['상대팀', n, '']);
-  for (const n of r.venues) rows.push(['경기장', n, '']);
+  const rows: string[][] = [['구분', '이름', '등번호', '포지션']];
+  const role = (n: string) => (r.roles[n] ? ROLE_LABEL[r.roles[n]] : '');
+  for (const n of r.members) rows.push(['회원', n, r.numbers[n] ?? '', role(n)]);
+  for (const n of r.regulars) rows.push(['용병', n, r.numbers[n] ?? '', role(n)]);
+  for (const n of r.opponents) rows.push(['상대팀', n, '', '']);
+  for (const n of r.venues) rows.push(['경기장', n, '', '']);
   return toCsv(rows);
 }
 
@@ -200,8 +201,18 @@ const KIND_KEYS: [RosterList, RegExp][] = [
   ['venues', /^(경기장|운동장|구장|장소)$/],
 ];
 
+/** 포지션 글자를 읽는다: 공격/FW, 미드/MF, 수비/DF, GK/골키퍼. 모르는 글자는 빈 값. */
+export function cleanRole(v: string): Role | '' {
+  const t = (v ?? '').replace(/\s+/g, '').toUpperCase();
+  if (/^(FW|ST|CF|WF|LW|RW|공격|공격수|포워드|윙)$/.test(t)) return 'FW';
+  if (/^(MF|CM|DM|AM|LM|RM|미드|미드필더|중앙|미들)$/.test(t)) return 'MF';
+  if (/^(DF|CB|LB|RB|SB|WB|수비|수비수|풀백|센터백)$/.test(t)) return 'DF';
+  if (/^(GK|골키퍼|키퍼|골리)$/.test(t)) return 'GK';
+  return '';
+}
+
 export function emptyRoster(): Roster {
-  return { members: [], regulars: [], opponents: [], venues: [], numbers: {} };
+  return { members: [], regulars: [], opponents: [], venues: [], numbers: {}, roles: {} };
 }
 
 export interface RosterParse {
@@ -225,6 +236,9 @@ export function parseRoster(text: string): RosterParse {
     // 셋째 열(등번호)은 있어도 없어도 된다
     const no = cleanNumber(r[2] ?? '');
     if (no && (key === 'members' || key === 'regulars')) roster.numbers[name] = no;
+    // 넷째 열(포지션)도 있어도 없어도 된다
+    const role = cleanRole(r[3] ?? '');
+    if (role && (key === 'members' || key === 'regulars')) roster.roles[name] = role;
   }
   return { roster, skipped };
 }
@@ -242,6 +256,7 @@ export function mergeRoster(base: Roster, incoming: Roster, mode: 'replace' | 'm
   }
   // 등번호는 비어 있는 선수만 채운다
   for (const [n, no] of Object.entries(incoming.numbers)) if (!out.numbers[n]) out.numbers[n] = no;
+  for (const [n, role] of Object.entries(incoming.roles)) if (!out.roles[n]) out.roles[n] = role;
   return out;
 }
 
@@ -266,8 +281,15 @@ export function syncRoster(local: Roster, base: Roster, next: Roster): Roster {
     if (now) out.numbers[n] = now;
     else delete out.numbers[n];
   }
-  // 선수 목록에 없는 이름의 등번호는 남기지 않는다
-  for (const n of Object.keys(out.numbers)) if (!out.members.includes(n) && !out.regulars.includes(n)) delete out.numbers[n];
+  for (const n of new Set([...Object.keys(base.roles), ...Object.keys(next.roles)])) {
+    if (base.roles[n] === next.roles[n]) continue;
+    if (next.roles[n]) out.roles[n] = next.roles[n];
+    else delete out.roles[n];
+  }
+  // 선수 목록에 없는 이름의 등번호·포지션은 남기지 않는다
+  const player = (n: string) => out.members.includes(n) || out.regulars.includes(n);
+  for (const n of Object.keys(out.numbers)) if (!player(n)) delete out.numbers[n];
+  for (const n of Object.keys(out.roles)) if (!player(n)) delete out.roles[n];
   return out;
 }
 

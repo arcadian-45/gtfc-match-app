@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addAttendee,
   addToFieldAt,
+  applyFormation,
   clearSub,
   moveAttendee,
   newDay,
@@ -15,10 +16,12 @@ import {
   setScore,
   substitute,
   swapOnPitch,
+  syncRoles,
   toggleCell,
   wouldDropGoals,
 } from '../../src/model/day';
 import { DEMO_ROSTER } from '../../src/model/demo';
+import { lineOf } from '../../src/model/formations';
 import { distribute, fieldCount, restingIds } from '../../src/model/lineup';
 import { totals } from '../../src/model/names';
 import { GUEST_NAMES, MAX_ATTENDEES, NONE, NO_ASSIST, OWN_GOAL, type MatchDay } from '../../src/model/types';
@@ -254,6 +257,60 @@ describe('그라운드', () => {
     removeAttendee(d, out);
     expect(m.subs).toEqual([]);
     invariant(d);
+  });
+
+  it('새 경기는 4-3-3으로 시작하고, 고른 선수는 가운데에 모이지 않고 포메이션 자리에 놓인다', () => {
+    const d = fresh();
+    expect(d.matches[0].formation).toBe('4-3-3');
+    for (let i = 1; i <= 10; i++) addAttendee(d, 'member', `선수${i}`);
+    for (const a of d.attendees) toggleCell(d, 0, a.id);
+    const pos = d.attendees.map((a) => d.matches[0].pos[a.id]);
+    expect(pos.map((p) => lineOf(p))).toEqual(['DF', 'DF', 'DF', 'DF', 'MF', 'MF', 'MF', 'FW', 'FW', 'FW']); // 포지션이 없으면 고른 순서대로 수비 → 미드 → 공격
+    expect(new Set(pos.map((p) => `${p.x},${p.y}`)).size).toBe(10);
+    invariant(d);
+  });
+
+  it('포지션을 넣어 둔 선수는 고르는 순서와 상관없이 제 줄에 놓이고, 줄이 다 차면 남은 자리로 간다', () => {
+    const d = fresh();
+    const roster = structuredClone(DEMO_ROSTER);
+    // 공격 4명(자리는 3개), 미드 2명, 수비 2명, 포지션 없는 선수 1명, GK 포지션 1명
+    roster.roles = { 선수1: 'FW', 선수2: 'FW', 선수3: 'FW', 선수4: 'FW', 선수5: 'MF', 선수6: 'MF', 선수7: 'DF', 선수8: 'DF', 선수10: 'GK' };
+    for (let i = 1; i <= 10; i++) addAttendee(d, 'member', `선수${i}`);
+    addAttendee(d, 'guest', '용병1');
+    syncRoles(d, roster);
+    expect(d.attendees.map((a) => a.role ?? '-').join(' ')).toBe('FW FW FW FW MF MF DF DF - GK -');
+    const id = (n: number) => d.attendees[n - 1].id;
+    const m = d.matches[0];
+    const line = (n: number) => lineOf(m.pos[id(n)]);
+    toggleCell(d, 0, id(1)); // 공격수를 가장 먼저 골라도 수비 자리가 아니라 공격 줄 가운데에 놓인다
+    expect(line(1)).toBe('FW');
+    expect(m.pos[id(1)].x).toBe(50);
+    for (const n of [7, 5, 2, 8, 3, 6, 4, 9, 10]) toggleCell(d, 0, id(n));
+    expect([1, 2, 3].map(line)).toEqual(['FW', 'FW', 'FW']);
+    expect([5, 6].map(line)).toEqual(['MF', 'MF']);
+    expect([7, 8].map(line)).toEqual(['DF', 'DF']);
+    expect(line(4)).not.toBe('FW'); // 공격 줄이 다 차서 남은 자리로
+    expect(Object.keys(m.pos).length).toBe(10);
+    invariant(d);
+
+    // 포메이션을 바꿔도 포지션에 맞는 줄로 다시 놓인다
+    applyFormation(d, 0, '3-5-2');
+    expect([1, 2].map(line)).toEqual(['FW', 'FW']);
+    expect([7, 8].map(line)).toEqual(['DF', 'DF']);
+    expect([5, 6].map(line)).toEqual(['MF', 'MF']);
+    // 자동 분배로 한꺼번에 들어와도 같다
+    const again = distribute({ ...d, matches: d.matches.map((x, i) => (i === 1 ? { ...x, pins: {}, field: [], pos: {} } : x)) });
+    const m2 = again.matches[1];
+    for (const a of again.attendees) {
+      if (!m2.field.includes(a.id) || !a.role || a.role === 'GK') continue;
+      const sameRole = m2.field.filter((x) => again.attendees.find((y) => y.id === x)!.role === a.role);
+      const room = { FW: 3, MF: 3, DF: 4 }[a.role];
+      if (sameRole.length <= room) expect(lineOf(m2.pos[a.id])).toBe(a.role);
+    }
+    // 명단에서 포지션을 지우면 출석자에게서도 지워진다
+    delete roster.roles['선수1'];
+    syncRoles(d, roster);
+    expect(d.attendees[0].role).toBeUndefined();
   });
 
   it('경기 수를 줄이면 뒤 경기는 비워지고 합계에서 빠진다', () => {

@@ -1,5 +1,5 @@
 // 시안·테스트용 예시 데이터. 실명은 절대 넣지 않는다("선수1" 형식만 사용).
-import { emptyMatch, newDay } from './day';
+import { emptyMatch, newDay, syncRoles } from './day';
 import { layout } from './formations';
 import { distribute, restingIds } from './lineup';
 import { NO_ASSIST, NONE, type Attendee, type MatchDay, type Roster } from './types';
@@ -13,6 +13,8 @@ export const DEMO_ROSTER: Roster = {
   venues: ['수원월드컵보조 인조1', '수원월드컵보조 인조2'],
   // 예시: 회원은 이름의 숫자를 등번호로 쓰고, 용병은 번호를 넣지 않았다
   numbers: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`선수${i + 1}`, String(i + 1)])),
+  // 예시: 회원은 번호에 따라 수비·미드·공격을 돌아가며 맡고, 용병은 포지션을 넣지 않았다
+  roles: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`선수${i + 1}`, (['DF', 'MF', 'FW'] as const)[i % 3]])),
 };
 
 const MEMBER_ORDER = [7, 12, 3, 21, 15, 1, 9, 30, 18, 4, 26, 11, 2, 33, 8, 19, 5, 24, 14, 28, 36, 10, 22, 6, 17, 40, 13, 31, 25, 20];
@@ -50,12 +52,14 @@ export function demoDay(n: number): MatchDay {
       day.matches[i].gkManual = true;
     }
   }
+  syncRoles(day, DEMO_ROSTER);
   day = distribute(day);
   const m = day.matches;
-  const formations = ['4-4-2', '4-3-3', '4-2-3-1', '', ''] as const;
+  const formations = ['4-4-2', '4-3-3', '4-2-3-1', '4-3-3', '3-5-2'] as const;
+  const roles = Object.fromEntries(day.attendees.map((a) => [a.id, a.role]));
   formations.forEach((f, i) => {
     m[i].formation = f;
-    m[i].pos = layout(f, m[i].field, m[i].gk);
+    m[i].pos = layout(f, m[i].field, m[i].gk, roles);
   });
 
   const pick = (i: number, k: number) => restingIds(day, i)[k] ?? NONE;

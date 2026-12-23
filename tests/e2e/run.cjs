@@ -287,8 +287,19 @@ const ORDER = [];
     const n = (await readDb()).roster.numbers;
     expect(n['지인1'] === '10' && !('지인2' in n), JSON.stringify([n['지인1'], n['지인2']]));
     await shot('02b-roster-numbers');
+    // 포지션도 같은 곳에서 넣고 지운다
+    await tap('.ad-chip[data-name="지인1"]');
+    await option('포지션 넣기').tap();
+    await option('공격').tap();
+    await page.locator('.ad-chip[data-name="지인1"] em', { hasText: '공격' }).waitFor();
+    expect((await readDb()).roster.roles['지인1'] === 'FW', '포지션이 저장되지 않음');
+    await tap('.ad-chip[data-name="지인1"]');
+    await option('포지션 공격').tap();
+    await option('없음').tap();
+    await page.locator('.ad-chip[data-name="지인1"] em').waitFor({ state: 'detached' });
+    expect(!('지인1' in (await readDb()).roster.roles), '포지션이 지워지지 않음');
     await tap('.ad .dlg-head > .btn');
-    return '지인1 → 10번 · 지인2는 넣었다가 지움';
+    return '지인1 → 10번 · 지인2는 넣었다가 지움 · 포지션 넣기·지우기';
   });
 
   // ===== 2. 경기 정보: 드롭다운만으로 =====
@@ -429,10 +440,14 @@ const ORDER = [];
     const cnt = await page.locator(`.app [data-row="${rows[0]}"] .c-cnt`).innerText();
     return `누적 출전 표시 예: ${cnt.replace(/\s+/g, '')} (4경기까지/전체)`;
   });
-  await check('직접 고른 직후 말은 그라운드 가운데에 모여 있고, 안 뛰는 선수는 그라운드 밖', async () => {
+  await check('직접 고른 직후 말은 4-3-3 자리에 펼쳐져 있고(가운데에 모이지 않음), 안 뛰는 선수는 그라운드 밖', async () => {
     const d = await day();
     const m = d.matches[3];
-    for (const id of m.field) expect(m.pos[id].y >= 30 && m.pos[id].y <= 70 && m.pos[id].x >= 15 && m.pos[id].x <= 85, '가운데가 아님');
+    expect(m.formation === '4-3-3', '기본 포메이션이 4-3-3이 아님: ' + m.formation);
+    for (const id of m.field) expect([74, 50, 24].includes(m.pos[id].y), '포메이션 줄이 아닌 곳에 놓임: ' + JSON.stringify(m.pos[id]));
+    expect(new Set(m.field.map((id) => `${m.pos[id].x},${m.pos[id].y}`)).size === m.field.length, '말이 같은 자리에 겹침');
+    expect(new Set(m.field.map((id) => m.pos[id].y)).size === 3, '수비·미드·공격 세 줄로 나뉘지 않음');
+    expect((await page.locator('.app .g-head .btn').first().innerText()).trim() === '4-3-3', '포메이션 버튼 표시가 다름');
     expect((await page.locator('.pitch [data-id]').count()) === m.field.length + 1, '그라운드 위 말 수가 다름');
     const pitch = await page.locator('.pitch').boundingBox();
     const chips = await page.locator('.bench .chip').count();
@@ -1041,7 +1056,7 @@ const ORDER = [];
   });
   await check('기본 명단에서 회원을 빼고 넣은 새 버전: 그 차이만 반영, 태블릿에서 넣은 명단은 유지', async () => {
     const before = await readDb();
-    publish([['회원', '기본선수2', '8'], ['회원', '선수1', '99'], ['상대팀', '기본상대A', '']], 'r2');
+    publish([['회원', '기본선수2', '8', '공격'], ['회원', '선수1', '99', ''], ['상대팀', '기본상대A', '', '']], 'r2');
     await applyUpdate();
     const db = await readDb();
     const r = db.roster;
@@ -1073,22 +1088,37 @@ const ORDER = [];
       // 그 선수를 1경기에 넣으면 말에 등번호가 보인다
       await p2.locator('[data-cell="1-1"]').tap();
       await p2.locator('.app .pitch .tk-no', { hasText: '8' }).waitFor();
-      const r = await p2.evaluate(
+      await sleep(200);
+      const all = await p2.evaluate(
         () =>
           new Promise((resolve) => {
             const q = indexedDB.open('gtfc-match-app');
             q.onsuccess = () => {
-              const g = q.result.transaction('kv').objectStore('kv').get('roster');
-              g.onsuccess = () => resolve(g.result);
+              const st = q.result.transaction('kv').objectStore('kv');
+              const g = st.get('roster');
+              g.onsuccess = () => {
+                const m = st.get('meta');
+                m.onsuccess = () => {
+                  const d = st.get('day:' + m.result.currentId);
+                  d.onsuccess = () => resolve({ roster: g.result, day: d.result });
+                };
+              };
             };
           }),
       );
+      const r = all.roster;
+      // 기본 명단의 포지션(공격)에 맞춰, 가장 먼저 골랐어도 수비 자리가 아니라 공격 줄 가운데에 놓인다
+      const m0 = all.day.matches[0];
+      const p0 = m0.pos[all.day.attendees[0].id];
+      expect(r.roles['기본선수2'] === 'FW' && all.day.attendees[0].role === 'FW', '기본 명단의 포지션이 들어오지 않음');
+      expect(m0.formation === '4-3-3' && p0.y === 24 && p0.x === 50, '공격 자리에 놓이지 않음: ' + JSON.stringify([m0.formation, p0]));
+      expect(all.day.matchCount === 6 && all.day.teamSize === 11, '새 태블릿 기본값이 6경기·11대11이 아님');
       expect(JSON.stringify(r.members) === JSON.stringify(['기본선수2', '선수1']) && r.numbers['선수1'] === '99' && r.opponents[0] === '기본상대A', JSON.stringify(r));
       await p2.screenshot({ path: path.join(OUT, '22-fresh-tablet.png') });
     } finally {
       await ctx2.close();
     }
-    return '안내 없이 바로 출석 · 말에 등번호 8';
+    return '안내 없이 바로 출석 · 말에 등번호 8 · 포지션(공격) 자리에 놓임';
   });
 
   await check('실행 중 오류 없음', async () => {

@@ -1,5 +1,5 @@
 // 라인업 계산: 출전 가능 여부, 칸 상태, 자동 분배, 그라운드 말 위치 맞추기.
-import { freeSlot, GK_POS } from './formations';
+import { formationSlots, freeSlot, GK_POS, lineOf, slotForRole } from './formations';
 import { DEFAULT_TEAM_SIZE, type Attendee, type Match, type MatchDay, type Pos, type Sub } from './types';
 
 /** 한 경기의 필드 인원. 경기 인원(기본 11)에서 GK 1명을 뺀 수. */
@@ -264,7 +264,7 @@ const atGoal = (p: Pos) => Math.abs(p.x - GK_POS.x) < 1 && Math.abs(p.y - GK_POS
 
 /**
  * 라인업이 바뀐 뒤 그라운드 말 위치를 맞춘다.
- * 남은 사람은 제자리, 새로 들어온 사람은 나간 사람 자리나 빈 자리(포메이션 미지정이면 가운데)로.
+ * 남은 사람은 제자리. 새로 들어온 사람은 포지션이 있으면 그 줄의 빈 자리로, 없으면 나간 사람 자리나 남은 빈 자리로.
  */
 export function syncPositions(day: MatchDay, mi: number): void {
   const m = day.matches[mi];
@@ -273,12 +273,22 @@ export function syncPositions(day: MatchDay, mi: number): void {
   const vacated = Object.entries(m.pos)
     .filter(([id, p]) => !m.field.includes(id) && id !== m.gk && !atGoal(p))
     .map(([, p]) => p);
-  for (const id of m.field) {
-    if (pos[id]) continue;
+  const role = new Map(day.attendees.map((a) => [a.id, a.role]));
+  const slots = formationSlots(m.formation);
+  const far = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y) >= 9;
+  const place = (id: string, withRole: boolean) => {
     const taken = Object.values(pos);
-    const reuse = vacated.findIndex((v) => !taken.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < 9));
-    pos[id] = reuse >= 0 ? vacated.splice(reuse, 1)[0] : freeSlot(m.formation, taken);
-  }
+    const free = (s: Pos) => taken.every((p) => far(p, s));
+    const r = role.get(id);
+    let spot = withRole ? (slotForRole(slots, taken, r) ?? vacated.find((v) => free(v) && lineOf(v) === r)) : undefined;
+    if (withRole && !spot) return; // 그 줄이 다 찼으면 아래에서 남은 자리로
+    spot ??= vacated.find(free) ?? freeSlot(m.formation, taken);
+    for (let i = vacated.length - 1; i >= 0; i--) if (!far(vacated[i], spot)) vacated.splice(i, 1);
+    pos[id] = { ...spot };
+  };
+  // 포지션이 있는 선수를 먼저 제 줄에 놓고, 나머지를 남은 자리에 놓는다
+  for (const id of m.field) if (!pos[id] && role.get(id) && role.get(id) !== 'GK') place(id, true);
+  for (const id of m.field) if (!pos[id]) place(id, false);
   if (m.gk) pos[m.gk] = { ...GK_POS };
   m.pos = pos;
 }

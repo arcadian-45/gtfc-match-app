@@ -2081,6 +2081,13 @@ button:disabled {
   grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
   gap: 6px;
 }
+.ad-chip em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sub);
+  margin-left: 5px;
+}
 .ad-chip i {
   font-style: normal;
   font-size: 13px;

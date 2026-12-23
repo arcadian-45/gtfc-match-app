@@ -3,7 +3,7 @@ import { bodyHash, decodeBytes, mergeRoster, nextRev, parseCsv, parseRoster, res
 import { isBlank, newDay, setGoal, setScore, setTeamSize, substitute } from '../../src/model/day';
 import { DEMO_ROSTER } from '../../src/model/demo';
 import { distribute, fieldCount, restingIds } from '../../src/model/lineup';
-import { NO_ASSIST, OWN_GOAL, type MatchDay } from '../../src/model/types';
+import { NO_ASSIST, OWN_GOAL, type MatchDay, type Roster } from '../../src/model/types';
 import { KEEP_DAYS, pruneDays } from '../../src/store/store';
 import { mixedDay } from './helpers';
 
@@ -117,8 +117,8 @@ describe('명단 파일', () => {
   });
 
   it('기존 명단을 바꾸거나, 없는 이름만 추가할 수 있다', () => {
-    const base = { members: ['선수1', '선수2'], regulars: [], opponents: ['상대팀A'], venues: [], numbers: { 선수1: '7' } };
-    const inc = { members: ['선수2', '선수3'], regulars: ['지인1'], opponents: [], venues: ['구장1'], numbers: { 선수1: '99', 선수2: '10', 지인1: '5' } };
+    const base: Roster = { members: ['선수1', '선수2'], regulars: [], opponents: ['상대팀A'], venues: [], numbers: { 선수1: '7' }, roles: { 선수1: 'DF' } };
+    const inc: Roster = { members: ['선수2', '선수3'], regulars: ['지인1'], opponents: [], venues: ['구장1'], numbers: { 선수1: '99', 선수2: '10', 지인1: '5' }, roles: { 선수1: 'FW', 선수3: 'MF' } };
     expect(mergeRoster(base, inc, 'replace')).toEqual(inc);
     // 추가할 때 등번호는 비어 있는 선수만 채운다(이미 넣은 번호는 그대로)
     expect(mergeRoster(base, inc, 'merge')).toEqual({
@@ -127,6 +127,7 @@ describe('명단 파일', () => {
       opponents: ['상대팀A'],
       venues: ['구장1'],
       numbers: { 선수1: '7', 선수2: '10', 지인1: '5' },
+      roles: { 선수1: 'DF', 선수3: 'MF' }, // 포지션도 비어 있는 선수만 채운다
     });
   });
 
@@ -136,7 +137,22 @@ describe('명단 파일', () => {
     expect(roster.numbers).toEqual({ 선수1: '7', 선수3: '7', 지인1: '10' });
     expect(parseRoster('회원,선수1\n용병,지인1\n').roster.numbers).toEqual({});
     // 내보낸 파일에는 등번호 열이 있다
-    expect(rosterCsv(roster).split('\r\n').slice(0, 2)).toEqual(['\uFEFF구분,이름,등번호', '회원,선수1,7']);
+    expect(rosterCsv(roster).split('\r\n').slice(0, 2)).toEqual(['\uFEFF구분,이름,등번호,포지션', '회원,선수1,7,']);
+  });
+
+  it('넷째 열의 포지션을 읽고(한글·영문), 내보낸 파일을 다시 읽으면 그대로다', () => {
+    const { roster } = parseRoster('구분,이름,등번호,포지션\n회원,선수1,7,공격\n회원,선수2,,MF\n회원,선수3,3, 수비 \n회원,선수4,1,골키퍼\n회원,선수5,5,모름\n용병,지인1,,fw\n상대팀,상대팀A,,수비\n');
+    expect(roster.roles).toEqual({ 선수1: 'FW', 선수2: 'MF', 선수3: 'DF', 선수4: 'GK', 지인1: 'FW' });
+    expect(parseRoster(rosterCsv(roster)).roster).toEqual(roster);
+    expect(rosterCsv(roster).split('\r\n')[1]).toBe('회원,선수1,7,공격');
+    expect(parseRoster('회원,선수1,7\n').roster.roles).toEqual({}); // 포지션 열이 없는 파일도 읽는다
+  });
+
+  it('기본 명단의 포지션이 바뀌면 그 차이만 반영하고, 태블릿에서 넣은 포지션은 그대로 둔다', () => {
+    const base: Roster = { members: ['선수1', '선수2', '선수3'], regulars: [], opponents: [], venues: [], numbers: {}, roles: { 선수1: 'FW', 선수2: 'MF' } };
+    const next: Roster = { ...base, members: ['선수1', '선수2'], roles: { 선수1: 'DF', 선수2: 'MF' } };
+    const local: Roster = { ...base, roles: { 선수1: 'FW', 선수2: 'GK', 선수3: 'DF' } }; // 선수2는 태블릿에서 GK로 고쳤다
+    expect(syncRoster(local, base, next).roles).toEqual({ 선수1: 'DF', 선수2: 'GK' }); // 빠진 선수3의 포지션은 지운다
   });
 
   it('시트에서 이름과 등번호 두 칸을 복사해 붙여넣으면 등번호도 읽는다', () => {
@@ -150,15 +166,15 @@ describe('명단 파일', () => {
   });
 
   describe('앱에 들어 있는 기본 명단 반영', () => {
-    const empty = { members: [], regulars: [], opponents: [], venues: [], numbers: {} };
-    const v1 = { members: ['선수1', '선수2', '선수3'], regulars: ['지인1'], opponents: ['상대팀A'], venues: ['구장1'], numbers: { 선수1: '7', 선수2: '10' } };
+    const empty = { members: [], regulars: [], opponents: [], venues: [], numbers: {}, roles: {} };
+    const v1 = { members: ['선수1', '선수2', '선수3'], regulars: ['지인1'], opponents: ['상대팀A'], venues: ['구장1'], numbers: { 선수1: '7', 선수2: '10' }, roles: {} };
 
     it('처음 설치하면 기본 명단이 그대로 들어온다', () => {
       expect(syncRoster(empty, empty, v1)).toEqual(v1);
     });
 
     it('이미 명단이 있던 태블릿에는 없는 이름만 더하고, 기본 명단의 등번호를 따른다', () => {
-      const local = { ...empty, members: ['선수9', '선수1'], opponents: ['상대팀Z'], numbers: { 선수1: '99', 선수9: '9' } };
+      const local = { ...empty, members: ['선수9', '선수1'], opponents: ['상대팀Z'], numbers: { 선수1: '99', 선수9: '9' }, roles: {} };
       const out = syncRoster(local, empty, v1);
       expect(out.members).toEqual(['선수9', '선수1', '선수2', '선수3']);
       expect(out.opponents).toEqual(['상대팀Z', '상대팀A']);
@@ -167,9 +183,9 @@ describe('명단 파일', () => {
 
     it('기본 명단에서 회원을 추가·삭제하고 등번호를 바꾸면 그 차이만 반영한다', () => {
       // 태블릿에서: 선수8을 직접 추가, 선수3을 직접 삭제, 선수2 등번호를 직접 11로 고침, 상대 팀 추가
-      const local = { members: ['선수1', '선수2', '선수8'], regulars: ['지인1'], opponents: ['상대팀A', '상대팀Z'], venues: ['구장1'], numbers: { 선수1: '7', 선수2: '11', 선수8: '8' } };
+      const local = { members: ['선수1', '선수2', '선수8'], regulars: ['지인1'], opponents: ['상대팀A', '상대팀Z'], venues: ['구장1'], numbers: { 선수1: '7', 선수2: '11', 선수8: '8' }, roles: {} };
       // 새 기본 명단: 선수1 삭제, 선수4 추가(등번호 4), 선수3은 그대로 있음, 지인1 등번호 추가
-      const v2 = { members: ['선수2', '선수3', '선수4'], regulars: ['지인1'], opponents: ['상대팀A'], venues: ['구장1', '구장2'], numbers: { 선수2: '10', 선수4: '4', 지인1: '5' } };
+      const v2 = { members: ['선수2', '선수3', '선수4'], regulars: ['지인1'], opponents: ['상대팀A'], venues: ['구장1', '구장2'], numbers: { 선수2: '10', 선수4: '4', 지인1: '5' }, roles: {} };
       const out = syncRoster(local, v1, v2);
       expect(out.members).toEqual(['선수2', '선수8', '선수4']); // 선수1 빠짐, 선수4 들어옴, 직접 지운 선수3은 되살리지 않음
       expect(out.opponents).toEqual(['상대팀A', '상대팀Z']); // 직접 추가한 상대 팀 유지
@@ -178,7 +194,7 @@ describe('명단 파일', () => {
     });
 
     it('기본 명단이 그대로면 태블릿 명단도 그대로다', () => {
-      const local = { ...v1, members: ['선수2'], numbers: { 선수2: '3' } };
+      const local = { ...v1, members: ['선수2'], numbers: { 선수2: '3' }, roles: {} };
       expect(syncRoster(local, v1, v1)).toEqual(local);
     });
   });
