@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { cleanNumber, splitNames, splitPlayers } from '../model/csv';
 import { isBlank } from '../model/day';
 import { totals } from '../model/names';
-import { ROLE_LABEL, ROLES, type Role, type RosterList } from '../model/types';
+import type { RosterList } from '../model/types';
 import { APP_VERSION, BUILD_ID } from '../platform';
 import { applyUpdate, checkForUpdate } from '../pwa/register';
 import { deleteDay, getState, KEEP_DAYS, mutateBoth, mutateRoster, openDay, sortDays, useStore } from '../store/store';
@@ -51,13 +51,12 @@ function RosterTab() {
   const edit = async (name: string) => {
     const act = await pick({
       title: name,
-      cols: players ? 4 : 2,
+      cols: players ? 3 : 2,
       groups: [
         {
           options: [
             { value: 'edit', label: '이름 수정' },
             ...(players ? [{ value: 'no', label: s.roster.numbers[name] ? `등번호 ${s.roster.numbers[name]}` : '등번호 넣기' }] : []),
-            ...(players ? [{ value: 'role', label: s.roster.roles[name] ? `포지션 ${ROLE_LABEL[s.roster.roles[name]]}` : '포지션 넣기' }] : []),
             { value: 'del', label: '삭제', tone: 'warn' as const },
           ],
         },
@@ -73,29 +72,12 @@ function RosterTab() {
       });
       return;
     }
-    if (act === 'role') {
-      const v = await pick({
-        title: `${name} 포지션`,
-        value: s.roster.roles[name] ?? '-',
-        cols: 5,
-        groups: [{ options: [...ROLES.map((r) => ({ value: r as string, label: ROLE_LABEL[r] })), { value: '-', label: '없음', tone: 'mute' as const }] }],
-      });
-      if (v === undefined) return;
-      mutateRoster((r) => {
-        if (v === '-') delete r.roles[name];
-        else r.roles[name] = v as Role;
-      });
-      return;
-    }
     if (act === 'del') {
       const ok = await confirmBox({ title: `${name} 삭제`, body: `${meta.label} 목록에서 지웁니다. 이미 입력한 경기 기록은 바뀌지 않습니다.`, ok: '삭제', danger: true });
       if (ok === true)
         mutateRoster((r) => {
           r[key] = r[key].filter((n) => n !== name);
-          if (players && !r.members.includes(name) && !r.regulars.includes(name)) {
-            delete r.numbers[name];
-            delete r.roles[name];
-          }
+          if (players && !r.members.includes(name) && !r.regulars.includes(name)) delete r.numbers[name];
         });
     } else if (act === 'edit') {
       const v = await promptText({ title: `${meta.label} 이름 수정`, value: name, ok: '저장' });
@@ -107,10 +89,6 @@ function RosterTab() {
         if (players && r.numbers[name]) {
           r.numbers[v] = r.numbers[name];
           delete r.numbers[name];
-        }
-        if (players && r.roles[name]) {
-          r.roles[v] = r.roles[name];
-          delete r.roles[name];
         }
         const kind = key === 'members' ? 'member' : key === 'regulars' ? 'regular' : null;
         if (kind) for (const a of d.attendees) if (a.kind === kind && a.name === name) a.name = v;
@@ -128,7 +106,6 @@ function RosterTab() {
         r[key] = [];
         // 남은 선수 목록에 없는 이름의 등번호도 함께 지운다
         for (const n of Object.keys(r.numbers)) if (!r.members.includes(n) && !r.regulars.includes(n)) delete r.numbers[n];
-        for (const n of Object.keys(r.roles)) if (!r.members.includes(n) && !r.regulars.includes(n)) delete r.roles[n];
       });
   };
 
@@ -164,7 +141,6 @@ function RosterTab() {
                 <button key={n} class="ad-chip" onClick={() => edit(n)} data-name={n}>
                   {players && s.roster.numbers[n] && <i>{s.roster.numbers[n]}</i>}
                   {n}
-                  {players && s.roster.roles[n] && <em>{ROLE_LABEL[s.roster.roles[n]]}</em>}
                 </button>
               ))}
             </div>
@@ -190,7 +166,7 @@ function RosterTab() {
             이 목록 비우기
           </button>
           <div class="ed-note">
-            기본 명단은 앱에 들어 있어 설치하면 바로 보입니다. 여기서 고친 내용은 이 태블릿에만 저장됩니다. 이름을 누르면 수정하거나 삭제할 수 있습니다{players ? '(등번호와 포지션도 여기서 넣습니다)' : ''}. 명단 파일은 "구분, 이름, 등번호, 포지션" 네 열의 CSV입니다.
+            기본 명단은 앱에 들어 있어 설치하면 바로 보입니다. 여기서 고친 내용은 이 태블릿에만 저장됩니다. 이름을 누르면 수정하거나 삭제할 수 있습니다{players ? '(등번호도 여기서 넣습니다)' : ''}. 명단 파일은 "구분, 이름, 등번호" 세 열의 CSV입니다.
           </div>
         </div>
       </div>

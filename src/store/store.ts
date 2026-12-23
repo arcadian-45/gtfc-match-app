@@ -1,9 +1,9 @@
 // 앱 상태. 입력 즉시 IndexedDB에 저장하고, 다시 켜면 마지막 상태로 복원한다.
 import { useEffect, useState } from 'preact/hooks';
 import { decodeBytes, emptyRoster, parseRoster, syncRoster } from '../model/csv';
-import { isBlank, newDay, syncRoles, todayIso } from '../model/day';
+import { isBlank, newDay, todayIso } from '../model/day';
 import { demoDay, DEMO_ROSTER } from '../model/demo';
-import { DEFAULT_FORMATION, DEFAULT_TEAM_SIZE, DEFAULT_VENUE, type MatchDay, type Roster } from '../model/types';
+import { DEFAULT_TEAM_SIZE, DEFAULT_VENUE, type MatchDay, type Roster } from '../model/types';
 import { dbGetAll, dbWrite } from './db';
 
 export const KEEP_DAYS = 4;
@@ -101,11 +101,7 @@ const meta = () => ({ currentId: state.currentId, sel: state.sel });
 /** 예전 버전에서 저장한 경기일에 나중에 생긴 항목(경기 인원, 교체 기록)을 채운다. */
 function upgradeDay(d: MatchDay): MatchDay {
   d.teamSize ??= DEFAULT_TEAM_SIZE;
-  for (const m of d.matches) {
-    m.subs ??= [];
-    // 아직 아무도 고르지 않은 경기는 기본 포메이션으로 시작한다(예전에는 가운데에 모아 두었다)
-    if (!m.formation && m.field.length === 0 && !m.gk && !m.confirmed) m.formation = DEFAULT_FORMATION;
-  }
+  for (const m of d.matches) m.subs ??= [];
   return d;
 }
 
@@ -225,7 +221,6 @@ function pushUndo(): Snap[] {
 export function mutate(fn: (d: MatchDay) => void, opts: { undoable?: boolean } = {}): void {
   const before = current();
   const draft = structuredClone(before);
-  syncRoles(draft, state.roster); // 명단의 포지션을 먼저 옮겨 적어, 말을 놓을 때 쓸 수 있게 한다
   fn(draft);
   const undo = opts.undoable === false ? state.undo : pushUndo();
   const sel = Math.min(state.sel, draft.matchCount - 1);
@@ -245,7 +240,6 @@ export function mutateBoth(fn: (d: MatchDay, r: Roster) => void): void {
   const day = structuredClone(current());
   const roster = structuredClone(state.roster);
   fn(day, roster);
-  syncRoles(day, roster);
   set({ days: state.days.map((d) => (d.id === day.id ? day : d)), roster, undo: pushUndo() });
   persist({ [`day:${day.id}`]: day, roster });
 }

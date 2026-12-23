@@ -2,7 +2,6 @@
 import { formationSlots, GK_POS, layout } from './formations';
 import { fieldSize, isAvailable, subOut, syncPositions } from './lineup';
 import {
-  DEFAULT_FORMATION,
   DEFAULT_MATCH_COUNT,
   DEFAULT_TEAM_SIZE,
   DEFAULT_TIME,
@@ -32,7 +31,7 @@ export function emptyMatch(): Match {
     opp: 0,
     goals: [],
     confirmed: false,
-    formation: DEFAULT_FORMATION,
+    formation: '',
     pos: {},
     subs: [],
   };
@@ -176,15 +175,6 @@ export function setRealName(d: MatchDay, id: string, realName: string): void {
   const v = realName.trim();
   if (v) a.realName = v;
   else delete a.realName;
-}
-
-/** 명단에 적어 둔 포지션을 출석자에게 옮겨 적는다(새 용병은 포지션이 없다). */
-export function syncRoles(d: MatchDay, roster: Roster): void {
-  for (const a of d.attendees) {
-    const r = a.kind === 'guest' ? undefined : roster.roles?.[a.name];
-    if (r) a.role = r;
-    else delete a.role;
-  }
 }
 
 // ---------- 라인업 ----------
@@ -357,12 +347,12 @@ export function sendToBench(d: MatchDay, mi: number, id: string): void {
   }
 }
 
-/** 포메이션을 고르면 포지션에 맞는 줄에, 나머지는 선택 순서대로 자리에 놓는다. */
+/** 포메이션을 고르면 선택 순서대로 자리에 놓는다. */
 export function applyFormation(d: MatchDay, mi: number, f: Formation): void {
   const m = d.matches[mi];
   if (m.confirmed) return;
   m.formation = f;
-  m.pos = layout(f, m.field, m.gk, Object.fromEntries(d.attendees.map((a) => [a.id, a.role])));
+  m.pos = layout(f, m.field, m.gk);
 }
 
 /** 이전 경기의 배치를 가져온다. 두 경기 모두 뛰는 사람은 같은 자리, 나머지는 빈 자리에. */

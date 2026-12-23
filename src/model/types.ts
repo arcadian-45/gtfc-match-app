@@ -7,23 +7,16 @@ export type Status =
   | { type: 'late'; from: number } // from 경기부터 참가
   | { type: 'early'; from: number }; // from 경기부터 빠짐
 
-/** 선수의 주 포지션. 말을 처음 놓을 줄을 정하는 데만 쓴다. */
-export type Role = 'FW' | 'MF' | 'DF' | 'GK';
-export const ROLES: Role[] = ['FW', 'MF', 'DF', 'GK'];
-export const ROLE_LABEL: Record<Role, string> = { FW: '공격', MF: '미드', DF: '수비', GK: 'GK' };
-
 export interface Attendee {
   id: string; // 경기일 안에서 변하지 않는 식별자
   kind: Kind;
-  role?: Role; // 명단에 적어 둔 포지션(스토어가 명단에서 옮겨 적는다)
   name: string; // 명단의 이름. 새 용병은 "용병3"
   realName?: string; // 새 용병의 실명(선택)
   status: Status;
 }
 
 export type FormationId = '4-4-2' | '4-3-3' | '4-2-3-1' | '3-5-2' | '3-4-3';
-export type Formation = FormationId | ''; // ''은 예전 버전의 "미지정"(말을 가운데에 모아 둔다). 새 경기는 DEFAULT_FORMATION으로 시작한다
-export const DEFAULT_FORMATION: FormationId = '4-3-3';
+export type Formation = FormationId | ''; // ''이면 포메이션 미지정(말은 그라운드 맨 아래에 모아 두고 끌어서 놓는다)
 
 export interface Pos {
   x: number; // 0~100, 왼쪽→오른쪽
@@ -93,7 +86,6 @@ export interface Roster {
   opponents: string[]; // 상대 팀
   venues: string[]; // 경기장
   numbers: Record<string, string>; // 등번호: 이름 → 번호(회원·자주 오는 용병). 없는 선수는 말에 번호를 쓰지 않는다
-  roles: Record<string, Role>; // 포지션: 이름 → 공격·미드·수비·GK(회원·자주 오는 용병). 없어도 된다
 }
 
 /** 명단 안의 이름 목록 네 가지 */
