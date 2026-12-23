@@ -25,6 +25,7 @@
 - 색·글꼴은 `src/styles/app.css` 맨 위 변수(밝은 회색 바탕, 흰 카드, 파란 강조, 빨간 경고, Pretendard)를 쓴다.
 - 말은 팀 유니폼 그림(`src/assets/kit.webp`) 위에 **등번호**, 그 아래 흰 타원에 검은 이름을 쓴다(`--tk-pill-bg`, `--tk-pill-ink`). GK는 유니폼 색만 다르다. 말 크기는 이름 길이와 상관없이 같고, 이름이 길면 글자만 줄인다(`Pitch.tsx`의 `nameUnits` → `.tk-name em`). 크기는 `app.css`의 `--tk-kit`, `--tk-pill`, `--tk-w`, `--tk-name`. 보여주기에서는 한글 3글자 이름이 36px. 말 크기를 바꾸면 모든 포메이션에서 겹치지 않는지 확인한다.
 - 등번호는 명단에 넣은 값만 쓴다. 없는 선수(새 용병 등)는 번호 없이 유니폼만 그린다. 고른 순서는 말이 아니라 표의 원 안 숫자로만 보여 준다.
+- 화면 전체를 쓰는 창(`.app`, `.overlay`, `.show`, `.full`, `.rs`, `.toast`)은 기기가 가리는 가장자리(아이패드 상태 표시줄, 아래 홈 막대) 안쪽에 그린다. `app.css`의 `--sat`, `--sab`, `--vh`를 쓰고 `100dvh`를 직접 쓰지 않는다. 확인은 Chromium의 `Emulation.setSafeAreaInsetsOverride`로 위 32px, 아래 20px을 흉내 내서 한다.
 - 알림(`toast`)은 맨 위 줄 높이 안에 띄운다. 아래쪽 "이름 선택"이나 운영 버튼을 가리면 안 된다.
 
 ## 구조

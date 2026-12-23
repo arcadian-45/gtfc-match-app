@@ -164,6 +164,17 @@ export interface PickOpts {
   cols?: number;
 }
 
+/** 상태 표시줄·홈 막대를 뺀, 실제로 쓸 수 있는 화면 높이(app.css의 --vh와 같은 값). */
+function usableHeight(): number {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:var(--sat);padding-bottom:var(--sab)';
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  const inset = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  probe.remove();
+  return window.innerHeight - inset;
+}
+
 /** 누르면 항목이 격자로 펼쳐지는 드롭다운. 한 칸 높이 48px 이상. */
 export function pick(o: PickOpts): Promise<string | undefined> {
   const on = Array.isArray(o.value) ? o.value : [o.value];
@@ -172,7 +183,7 @@ export function pick(o: PickOpts): Promise<string | undefined> {
   // 항목이 많아도 한 화면에 들어오도록 칸 높이를 줄인다(최소 48px)
   const rows = o.groups.reduce((n, g) => n + Math.ceil(g.options.length / cols), 0);
   const titled = o.groups.filter((g) => g.title).length;
-  const room = window.innerHeight - 24 - 70 - 28 - titled * 30 - (rows - 1) * 6;
+  const room = usableHeight() - 24 - 70 - 28 - titled * 30 - (rows - 1) * 6;
   const cellH = Math.max(48, Math.min(60, Math.floor(room / Math.max(1, rows))));
   return openLayer<string>((close) => (
     <Overlay onClose={() => close()}>

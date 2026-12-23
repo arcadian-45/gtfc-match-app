@@ -26,6 +26,10 @@
   --pitch-line: rgba(255, 255, 255, 0.9);
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.04);
   --r: 12px;
+  /* 기기가 가리는 가장자리(아이패드의 상태 표시줄, 아래쪽 홈 막대). 화면 전체를 쓰는 창은 모두 이만큼 안쪽에 그린다 */
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --vh: calc(100dvh - var(--sat) - var(--sab)); /* 실제로 쓸 수 있는 높이 */
 }
 
 * {
@@ -116,7 +120,8 @@ button {
   height: 100vh;
   height: 100dvh;
   display: grid;
-  grid-template-rows: 56px minmax(0, 1fr);
+  grid-template-rows: calc(56px + var(--sat)) minmax(0, 1fr);
+  padding-bottom: var(--sab);
 }
 .main {
   display: grid;
@@ -141,7 +146,7 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 12px;
+  padding: var(--sat) 12px 0;
   min-width: 0;
 }
 .brand {
@@ -915,6 +920,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: var(--sat) 0 var(--sab);
   z-index: 50;
 }
 .dlg {
@@ -949,7 +955,7 @@ button {
 .np {
   width: calc(100vw - 32px);
   max-width: 1320px;
-  height: calc(100dvh - 24px);
+  height: calc(var(--vh) - 24px);
 }
 .seg {
   display: flex;
@@ -1048,7 +1054,7 @@ button {
 .sd {
   width: calc(100vw - 32px);
   max-width: 1180px;
-  max-height: calc(100dvh - 16px);
+  max-height: calc(var(--vh) - 16px);
 }
 .sd-score {
   font-size: 32px;
@@ -1189,6 +1195,7 @@ button {
 .show {
   position: fixed;
   inset: 0;
+  padding: var(--sat) 0 var(--sab);
   background: #fff;
   z-index: 60;
   display: grid;
@@ -1230,7 +1237,7 @@ button {
 }
 .show {
   /* 이름 타원 폭은 한글 3글자가 36px로 들어가는 크기, 유니폼은 화면 높이에 맞춘다 */
-  --tk-kit: clamp(72px, 10.8dvh, 92px);
+  --tk-kit: clamp(72px, calc(var(--vh) * 0.108), 92px);
   --tk-pill: 46px;
   --tk-lap: 6px;
   --tk-w: 118px;
@@ -1417,7 +1424,7 @@ button:disabled {
   inset: 0;
   z-index: 40;
   background: var(--bg);
-  padding: 6px;
+  padding: calc(6px + var(--sat)) 6px calc(6px + var(--sab));
 }
 .full .card {
   height: 100%;
@@ -1483,7 +1490,7 @@ button:disabled {
   position: fixed;
   left: 50%;
   /* 맨 위 줄 높이 안에 띄운다: 아래쪽 "이름 선택"·운영 버튼, 이름 목록, 스코어 창을 가리지 않는다 */
-  top: 4px;
+  top: calc(4px + var(--sat));
   transform: translateX(-50%);
   z-index: 90;
   background: var(--ink);
@@ -1574,7 +1581,7 @@ button:disabled {
 /* 격자 드롭다운 */
 .gs {
   max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 16px);
+  max-height: calc(var(--vh) - 16px);
 }
 .gs-body {
   padding: 12px 18px 18px;
@@ -1756,7 +1763,7 @@ button:disabled {
 .ed {
   width: 980px;
   max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 16px);
+  max-height: calc(var(--vh) - 16px);
 }
 .ed-body {
   display: grid;
@@ -1822,9 +1829,9 @@ button:disabled {
   color: #000;
   display: flex;
   flex-direction: column;
-  padding: 10px 14px 12px;
+  padding: calc(10px + var(--sat)) 14px calc(12px + var(--sab));
   gap: 8px;
-  --rs-row: calc((100dvh - 128px) / (var(--rs-rows) + 1));
+  --rs-row: calc((var(--vh) - 128px) / (var(--rs-rows) + 1));
 }
 .rs-head {
   flex: none;
@@ -2029,7 +2036,7 @@ button:disabled {
 .ad {
   width: calc(100vw - 32px);
   max-width: 1320px;
-  height: calc(100dvh - 24px);
+  height: calc(var(--vh) - 24px);
 }
 .ad-body {
   flex: 1;
