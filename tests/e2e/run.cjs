@@ -476,10 +476,38 @@ const ORDER = [];
   });
   await check('보여주기: 버튼으로 가로 전체 화면, 이름 36px 이상, 수정 불가', async () => {
     await tap('[data-match="2"]');
+    // 말은 이름 길이와 상관없이 같은 크기의 원이고, 이름은 원 밖으로 나가지 않는다
+    const tokens = (scope) =>
+      page.evaluate((scope) => {
+        return [...document.querySelectorAll(scope + ' .pitch .tk')].map((tk) => {
+          const c = tk.getBoundingClientRect();
+          const nm = tk.querySelector('.tk-name');
+          const rg = document.createRange();
+          rg.selectNodeContents(nm);
+          const t = rg.getBoundingClientRect();
+          return {
+            w: Math.round(c.width * 10) / 10,
+            h: Math.round(c.height * 10) / 10,
+            spill: t.left < c.left || t.right > c.right,
+            units: parseFloat(tk.style.getPropertyValue('--u')),
+            font: parseFloat(getComputedStyle(nm).fontSize),
+          };
+        });
+      }, scope);
+    const round = (list, where) => {
+      expect(list.length === 11, `${where}: 말 ${list.length}개`);
+      expect(list.every((t) => t.w === t.h && t.w === list[0].w), `${where}: 말이 같은 크기의 원이 아님 ${JSON.stringify(list.map((t) => [t.w, t.h]))}`);
+      expect(list.every((t) => !t.spill), `${where}: 이름이 원 밖으로 나감`);
+    };
+    round(await tokens('.app'), '편집 화면');
     await page.locator('.g-head .btn', { hasText: '보여주기' }).tap();
     await page.locator('.show').waitFor();
-    const size = await page.locator('.show .tk-name').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    const shown = await tokens('.show');
+    round(shown, '보여주기');
+    // 한글 3글자까지는 36px, 더 긴 이름만 줄어든다
+    const size = Math.max(...shown.map((t) => t.font));
     expect(size >= 36, `이름 글자 ${size}px`);
+    expect(shown.every((t) => t.units > 3 || t.font >= 36), `짧은 이름이 36px보다 작음 ${JSON.stringify(shown)}`);
     const before = JSON.stringify((await day()).matches[1].pos);
     const id = (await day()).matches[1].field[0];
     const c = await center(`.show [data-id="${id}"]`);
@@ -487,7 +515,7 @@ const ORDER = [];
     expect(JSON.stringify((await day()).matches[1].pos) === before, '보여주기에서 말이 움직임');
     await shot('11-show');
     await page.locator('.show .btn').tap();
-    return `이름 글자 ${size}px`;
+    return `이름 글자 ${size}px · 말 지름 ${shown[0].w}px(모두 같은 원)`;
   });
   await check('크게 보기: 22명 × 6경기를 스크롤 없이, 칸 수정 가능', async () => {
     await tap('[data-role="count"]');

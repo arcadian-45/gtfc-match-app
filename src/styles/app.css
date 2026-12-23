@@ -371,13 +371,17 @@ button {
   pointer-events: none;
   transform: translate(-50%, -50%) scale(1.12);
 }
-/* 말: 둥근 판 안에 작은 번호(고른 순서)와 이름. 이름이 길면 옆으로 조금 늘어난다 */
+/* 말: 항상 같은 크기의 원 안에 작은 번호(고른 순서)와 이름. 이름이 길면 글자만 줄어든다 */
+:root {
+  --tk: 58px; /* 말 지름 */
+  --tk-name: 16px; /* 이름 글자 크기(한글 3글자까지) */
+}
 .tk {
-  --tk: 58px;
+  width: var(--tk);
   height: var(--tk);
-  min-width: var(--tk);
-  padding: 0 5px 3px;
-  border-radius: 999px;
+  flex: none;
+  padding: 0 0 3px;
+  border-radius: 50%;
   background: #fff;
   border: 3px solid var(--blue);
   color: var(--text);
@@ -385,6 +389,7 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   /* 아래쪽 그림자로 판이 살짝 떠 보이게 한다 */
   box-shadow: 0 3px 0 rgba(13, 38, 26, 0.45), 0 6px 12px rgba(13, 38, 26, 0.25);
 }
@@ -397,17 +402,12 @@ button {
   margin-bottom: 1px;
 }
 .tk-name {
-  font-size: 16px;
+  /* --u: 이름 폭(한글 글자 수 기준). 원 지름의 약 78% 안에 들어가도록 글자를 줄인다 */
+  font-size: min(var(--tk-name), calc(var(--tk) * 0.93 / var(--u, 3)));
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: -0.04em;
   white-space: nowrap;
-}
-.tk.n4 .tk-name {
-  font-size: 14.5px;
-}
-.tk.n5 .tk-name {
-  font-size: 13px;
 }
 .tk.gk {
   background: var(--ink);
@@ -1179,9 +1179,13 @@ button {
   border-radius: 0;
   padding: 14px;
 }
+.show {
+  /* 한글 3글자 이름이 36px로 들어가는 크기 */
+  --tk: clamp(116px, 16dvh, 128px);
+  --tk-name: 36px;
+}
 .show .tk {
-  --tk: clamp(96px, 14.5dvh, 122px);
-  padding: 0 12px 5px;
+  padding: 0 0 5px;
   border-width: 5px;
   box-shadow: 0 5px 0 rgba(13, 38, 26, 0.45), 0 10px 20px rgba(13, 38, 26, 0.25);
 }
@@ -1189,8 +1193,7 @@ button {
   font-size: 20px;
   margin-bottom: 2px;
 }
-.show .tk .tk-name {
-  font-size: 36px;
+.show .tk-name {
   line-height: 1.1;
 }
 .show-side {
