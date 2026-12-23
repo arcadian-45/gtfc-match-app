@@ -73,7 +73,11 @@ export interface Roster {
   regulars: string[]; // 자주 오는 용병
   opponents: string[]; // 상대 팀
   venues: string[]; // 경기장
+  numbers: Record<string, string>; // 등번호: 이름 → 번호(회원·자주 오는 용병). 없는 선수는 말에 번호를 쓰지 않는다
 }
+
+/** 명단 안의 이름 목록 네 가지 */
+export type RosterList = 'members' | 'regulars' | 'opponents' | 'venues';
 
 export const DEFAULT_VENUE = '수원월드컵 인조1';
 export const DEFAULT_TIME = '06:00~09:00';

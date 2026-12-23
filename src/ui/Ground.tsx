@@ -2,9 +2,9 @@
 import { useRef, useState } from 'preact/hooks';
 import { addToFieldAt, movePos, sendToBench, substitute, swapOnPitch } from '../model/day';
 import { fieldCount, restingIds } from '../model/lineup';
-import { findAttendee, nameOf, shortName } from '../model/names';
+import { findAttendee, jerseyNo, nameOf, shortName } from '../model/names';
 import { NONE, type MatchDay } from '../model/types';
-import { mutate } from '../store/store';
+import { mutate, useStore } from '../store/store';
 import { copyPrevFlow, formationFlow } from './actions';
 import { toast } from './host';
 import { Pitch, Token } from './Pitch';
@@ -34,6 +34,7 @@ interface Drag {
 const HIT = 40; // 다른 말 위에 놓았다고 보는 거리(px)
 
 export function Ground({ day, mi, onShow }: Props) {
+  const { roster } = useStore();
   const match = day.matches[mi];
   const rest = restingIds(day, mi);
   const refs = refSummary(day, mi);
@@ -208,7 +209,7 @@ export function Ground({ day, mi, onShow }: Props) {
         <div class="tok ghost" style={{ left: `${drag.x}px`, top: `${drag.y}px` }}>
           <Token
             name={shortName(dragged)}
-            no={match.field.indexOf(drag.id) + 1 || undefined}
+            no={jerseyNo(roster, dragged)}
             gk={match.gk === drag.id}
             cls={drag.from === 'bench' ? 'bench' : ''}
           />

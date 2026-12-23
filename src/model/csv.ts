@@ -1,7 +1,7 @@
 // 결과 파일(경기 1일치)과 명단 파일의 CSV 형식. 형식 설명은 CLAUDE.md에 있다.
 import { fieldCount, gkCount } from './lineup';
 import { findAttendee, totals } from './names';
-import { NONE, NO_ASSIST, OPP, OWN_GOAL, type Attendee, type MatchDay, type Roster } from './types';
+import { NONE, NO_ASSIST, OPP, OWN_GOAL, type Attendee, type MatchDay, type Roster, type RosterList } from './types';
 
 export const APP_FORMAT = 'GTFC-RESULT';
 export const FORMAT_VERSION = '1';
@@ -119,11 +119,11 @@ export function resultFileName(d: MatchDay): string {
 // ---------- 명단 파일 ----------
 
 export function rosterCsv(r: Roster): string {
-  const rows: string[][] = [['구분', '이름']];
-  for (const n of r.members) rows.push(['회원', n]);
-  for (const n of r.regulars) rows.push(['용병', n]);
-  for (const n of r.opponents) rows.push(['상대팀', n]);
-  for (const n of r.venues) rows.push(['경기장', n]);
+  const rows: string[][] = [['구분', '이름', '등번호']];
+  for (const n of r.members) rows.push(['회원', n, r.numbers[n] ?? '']);
+  for (const n of r.regulars) rows.push(['용병', n, r.numbers[n] ?? '']);
+  for (const n of r.opponents) rows.push(['상대팀', n, '']);
+  for (const n of r.venues) rows.push(['경기장', n, '']);
   return toCsv(rows);
 }
 
@@ -175,7 +175,13 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim() !== ''));
 }
 
-const KIND_KEYS: [keyof Roster, RegExp][] = [
+/** 등번호를 숫자만 남긴다(최대 3자리). 숫자가 없으면 빈 값. */
+export function cleanNumber(v: string): string {
+  const d = (v ?? '').replace(/\D/g, '').slice(0, 3);
+  return d === '' ? '' : String(Number(d));
+}
+
+const KIND_KEYS: [RosterList, RegExp][] = [
   ['members', /^(회원|멤버|선수)$/],
   ['regulars', /^(용병|자주오는용병|고정용병)$/],
   ['opponents', /^(상대팀|상대|팀)$/],
@@ -183,7 +189,7 @@ const KIND_KEYS: [keyof Roster, RegExp][] = [
 ];
 
 export function emptyRoster(): Roster {
-  return { members: [], regulars: [], opponents: [], venues: [] };
+  return { members: [], regulars: [], opponents: [], venues: [], numbers: {} };
 }
 
 export interface RosterParse {
@@ -204,6 +210,9 @@ export function parseRoster(text: string): RosterParse {
       continue;
     }
     if (!roster[key].includes(name)) roster[key].push(name);
+    // 셋째 열(등번호)은 있어도 없어도 된다
+    const no = cleanNumber(r[2] ?? '');
+    if (no && (key === 'members' || key === 'regulars')) roster.numbers[name] = no;
   }
   return { roster, skipped };
 }
@@ -219,6 +228,8 @@ export function mergeRoster(base: Roster, incoming: Roster, mode: 'replace' | 'm
   for (const k of ['members', 'regulars', 'opponents', 'venues'] as const) {
     for (const n of incoming[k]) if (!out[k].includes(n)) out[k].push(n);
   }
+  // 등번호는 비어 있는 선수만 채운다
+  for (const [n, no] of Object.entries(incoming.numbers)) if (!out.numbers[n]) out.numbers[n] = no;
   return out;
 }
 
@@ -228,6 +239,26 @@ export function splitNames(text: string): string[] {
   for (const raw of text.split(/[\r\n,]+/)) {
     const n = raw.trim();
     if (n && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+/**
+ * 회원·용병을 붙여넣을 때: 스프레드시트에서 "이름, 등번호" 두 칸을 복사하면(탭으로 구분) 등번호도 함께 읽는다.
+ * 탭이 없는 줄은 이름만 읽는다.
+ */
+export function splitPlayers(text: string): { name: string; no: string }[] {
+  const out: { name: string; no: string }[] = [];
+  const isNo = (c: string) => /^\d{1,3}$/.test(c);
+  for (const line of text.split(/[\r\n]+/)) {
+    if (line.includes('\t')) {
+      const cells = line.split('\t').map((c) => c.trim()).filter(Boolean);
+      const name = cells.find((c) => !isNo(c));
+      const no = cells.find(isNo);
+      if (name && !out.some((o) => o.name === name)) out.push({ name, no: no ? cleanNumber(no) : '' });
+    } else {
+      for (const n of splitNames(line)) if (!out.some((o) => o.name === n)) out.push({ name: n, no: '' });
+    }
   }
   return out;
 }

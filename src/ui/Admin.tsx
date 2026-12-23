@@ -1,9 +1,9 @@
 // 관리 메뉴: 명단(회원·용병·상대 팀·경기장), 경기(새 경기·최근 경기), 앱 정보(버전·오프라인·새 버전).
 import { useState } from 'preact/hooks';
-import { splitNames } from '../model/csv';
+import { cleanNumber, splitNames, splitPlayers } from '../model/csv';
 import { isBlank } from '../model/day';
 import { totals } from '../model/names';
-import type { Roster } from '../model/types';
+import type { RosterList } from '../model/types';
 import { APP_VERSION, BUILD_ID } from '../platform';
 import { applyUpdate, checkForUpdate } from '../pwa/register';
 import { deleteDay, getState, KEEP_DAYS, mutateBoth, mutateRoster, openDay, sortDays, useStore } from '../store/store';
@@ -12,7 +12,7 @@ import { confirmBox, Overlay, pick, promptText, toast } from './host';
 import { fmtDate } from './TopBar';
 
 type Tab = 'roster' | 'days' | 'app';
-type ListKey = keyof Roster;
+type ListKey = RosterList;
 
 const LISTS: { key: ListKey; label: string; unit: string }[] = [
   { key: 'members', label: '회원', unit: '명' },
@@ -30,24 +30,55 @@ function RosterTab() {
   const list = [...s.roster[key]].sort(collator.compare);
   const meta = LISTS.find((l) => l.key === key)!;
 
+  // 회원·자주 오는 용병만 등번호를 가진다
+  const players = key === 'members' || key === 'regulars';
+
   const add = () => {
-    const names = splitNames(text);
-    if (names.length === 0) return;
-    const fresh = names.filter((n) => !s.roster[key].includes(n));
-    mutateRoster((r) => void r[key].push(...fresh));
+    const rows = players ? splitPlayers(text) : splitNames(text).map((name) => ({ name, no: '' }));
+    if (rows.length === 0) return;
+    const fresh = rows.filter((x) => !s.roster[key].includes(x.name));
+    const numbered = rows.filter((x) => x.no).length;
+    mutateRoster((r) => {
+      r[key].push(...fresh.map((x) => x.name));
+      // 이미 있는 이름이라도 등번호를 함께 붙여넣었으면 번호를 고친다
+      for (const x of rows) if (x.no) r.numbers[x.name] = x.no;
+    });
     setText('');
-    toast(fresh.length === names.length ? `${fresh.length}${meta.unit} 추가` : `${fresh.length}${meta.unit} 추가 (이미 있는 이름 ${names.length - fresh.length}개 제외)`);
+    const dup = rows.length - fresh.length;
+    toast(`${fresh.length}${meta.unit} 추가${dup ? ` (이미 있는 이름 ${dup}개 제외)` : ''}${numbered ? ` · 등번호 ${numbered}명` : ''}`);
   };
 
   const edit = async (name: string) => {
     const act = await pick({
       title: name,
-      cols: 2,
-      groups: [{ options: [{ value: 'edit', label: '이름 수정' }, { value: 'del', label: '삭제', tone: 'warn' }] }],
+      cols: players ? 3 : 2,
+      groups: [
+        {
+          options: [
+            { value: 'edit', label: '이름 수정' },
+            ...(players ? [{ value: 'no', label: s.roster.numbers[name] ? `등번호 ${s.roster.numbers[name]}` : '등번호 넣기' }] : []),
+            { value: 'del', label: '삭제', tone: 'warn' as const },
+          ],
+        },
+      ],
     });
+    if (act === 'no') {
+      const v = await promptText({ title: `${name} 등번호`, value: s.roster.numbers[name] ?? '', placeholder: '숫자', ok: '저장', numeric: true, hint: '비워 두고 저장하면 등번호를 지웁니다.' });
+      if (v === undefined) return;
+      const no = cleanNumber(v);
+      mutateRoster((r) => {
+        if (no) r.numbers[name] = no;
+        else delete r.numbers[name];
+      });
+      return;
+    }
     if (act === 'del') {
       const ok = await confirmBox({ title: `${name} 삭제`, body: `${meta.label} 목록에서 지웁니다. 이미 입력한 경기 기록은 바뀌지 않습니다.`, ok: '삭제', danger: true });
-      if (ok === true) mutateRoster((r) => void (r[key] = r[key].filter((n) => n !== name)));
+      if (ok === true)
+        mutateRoster((r) => {
+          r[key] = r[key].filter((n) => n !== name);
+          if (players && !r.members.includes(name) && !r.regulars.includes(name)) delete r.numbers[name];
+        });
     } else if (act === 'edit') {
       const v = await promptText({ title: `${meta.label} 이름 수정`, value: name, ok: '저장' });
       if (!v || v === name) return;
@@ -55,6 +86,10 @@ function RosterTab() {
       // 오늘 출석 명단에 있는 같은 이름도 함께 바꾼다
       mutateBoth((d, r) => {
         r[key] = r[key].map((n) => (n === name ? v : n));
+        if (players && r.numbers[name]) {
+          r.numbers[v] = r.numbers[name];
+          delete r.numbers[name];
+        }
         const kind = key === 'members' ? 'member' : key === 'regulars' ? 'regular' : null;
         if (kind) for (const a of d.attendees) if (a.kind === kind && a.name === name) a.name = v;
         if (key === 'opponents' && d.opponent === name) d.opponent = v;
@@ -66,7 +101,12 @@ function RosterTab() {
   const clearAll = async () => {
     if (list.length === 0) return;
     const ok = await confirmBox({ title: `${meta.label} 목록 비우기`, body: `${list.length}${meta.unit}을 모두 지웁니다. "되돌리기"로 복구할 수 있습니다.`, ok: '모두 삭제', danger: true });
-    if (ok === true) mutateRoster((r) => void (r[key] = []));
+    if (ok === true)
+      mutateRoster((r) => {
+        r[key] = [];
+        // 남은 선수 목록에 없는 이름의 등번호도 함께 지운다
+        for (const n of Object.keys(r.numbers)) if (!r.members.includes(n) && !r.regulars.includes(n)) delete r.numbers[n];
+      });
   };
 
   return (
@@ -98,7 +138,8 @@ function RosterTab() {
           ) : (
             <div class="ad-chips">
               {list.map((n) => (
-                <button key={n} class="ad-chip" onClick={() => edit(n)}>
+                <button key={n} class="ad-chip" onClick={() => edit(n)} data-name={n}>
+                  {players && s.roster.numbers[n] && <i>{s.roster.numbers[n]}</i>}
                   {n}
                 </button>
               ))}
@@ -110,7 +151,11 @@ function RosterTab() {
           <textarea
             class="input area"
             value={text}
-            placeholder={'이름을 한 줄에 하나씩 입력하거나\n여러 이름을 한 번에 붙여넣으세요'}
+            placeholder={
+              players
+                ? '이름을 한 줄에 하나씩 입력하거나\n여러 이름을 한 번에 붙여넣으세요\n\n시트에서 이름과 등번호 두 칸을 함께\n복사해 붙여넣으면 등번호도 들어갑니다'
+                : '이름을 한 줄에 하나씩 입력하거나\n여러 이름을 한 번에 붙여넣으세요'
+            }
             onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
             data-role="names-input"
           />
@@ -120,7 +165,9 @@ function RosterTab() {
           <button class="btn" onClick={clearAll}>
             이 목록 비우기
           </button>
-          <div class="ed-note">이름을 누르면 수정하거나 삭제할 수 있습니다. 명단 파일은 "구분, 이름" 두 열의 CSV입니다(구분: 회원, 용병, 상대팀, 경기장).</div>
+          <div class="ed-note">
+            이름을 누르면 수정하거나 삭제할 수 있습니다{players ? '(등번호도 여기서 넣습니다)' : ''}. 명단 파일은 "구분, 이름, 등번호" 세 열의 CSV입니다(구분: 회원, 용병, 상대팀, 경기장 / 등번호는 비워도 됩니다).
+          </div>
         </div>
       </div>
     </div>

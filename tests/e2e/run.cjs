@@ -191,8 +191,8 @@ function consistent(d) {
 }
 
 const ROSTER_ROWS = [
-  ['구분', '이름'],
-  ...Array.from({ length: 40 }, (_, i) => ['회원', `선수${i + 1}`]),
+  ['구분', '이름', '등번호'],
+  ...Array.from({ length: 40 }, (_, i) => ['회원', `선수${i + 1}`, String(i + 1)]),
   ...Array.from({ length: 6 }, (_, i) => ['용병', `지인${i + 1}`]),
   ['상대팀', '상대팀A'], ['상대팀', '상대팀B'], ['상대팀', '상대팀C'],
   ['경기장', '수원월드컵 인조1'], ['경기장', '수원월드컵 인조2'],
@@ -258,8 +258,35 @@ const ORDER = [];
     await page.locator('.toast', { hasText: '명단을 불러왔습니다' }).waitFor();
     const r = (await readDb()).roster;
     expect(r.members.length === 40 && r.regulars.length === 6 && r.opponents.length === 3 && r.venues.length === 2, JSON.stringify([r.members.length, r.regulars.length, r.opponents.length, r.venues.length]));
+    expect(Object.keys(r.numbers).length === 40 && r.numbers['선수7'] === '7', `등번호 ${Object.keys(r.numbers).length}명`);
     await shot('02-roster-imported');
     await tap('.ad .dlg-head > .btn');
+  });
+  await check('관리 → 명단에서 등번호 넣기·지우기', async () => {
+    await tap('[data-role="admin"]');
+    await tap('[data-list="regulars"]');
+    await tap('.ad-chip[data-name="지인1"]');
+    await option('등번호 넣기').tap();
+    await page.locator('.tp .input').fill('10번');
+    expect((await page.locator('.tp .input').inputValue()) === '10', '숫자가 아닌 글자가 들어감');
+    await tap('.tp .btn.primary');
+    await page.locator('.ad-chip[data-name="지인1"] i', { hasText: '10' }).waitFor();
+    expect((await readDb()).roster.numbers['지인1'] === '10', '등번호가 저장되지 않음');
+    await tap('.ad-chip[data-name="지인2"]');
+    await option('등번호 넣기').tap();
+    await page.locator('.tp .input').fill('5');
+    await tap('.tp .btn.primary');
+    await page.locator('.ad-chip[data-name="지인2"] i').waitFor();
+    await tap('.ad-chip[data-name="지인2"]');
+    await option('등번호 5').tap();
+    await page.locator('.tp .input').fill('');
+    await tap('.tp .btn.primary');
+    await page.locator('.ad-chip[data-name="지인2"] i').waitFor({ state: 'detached' });
+    const n = (await readDb()).roster.numbers;
+    expect(n['지인1'] === '10' && !('지인2' in n), JSON.stringify([n['지인1'], n['지인2']]));
+    await shot('02b-roster-numbers');
+    await tap('.ad .dlg-head > .btn');
+    return '지인1 → 10번 · 지인2는 넣었다가 지움';
   });
 
   // ===== 2. 경기 정보: 드롭다운만으로 =====
@@ -476,34 +503,46 @@ const ORDER = [];
   });
   await check('보여주기: 버튼으로 가로 전체 화면, 이름 36px 이상, 수정 불가', async () => {
     await tap('[data-match="2"]');
-    // 말은 이름 길이와 상관없이 같은 크기의 원이고, 이름은 원 밖으로 나가지 않는다
+    // 말(유니폼 + 이름 타원)은 이름 길이와 상관없이 같은 크기이고, 이름은 타원 밖으로 나가지 않는다
     const tokens = (scope) =>
       page.evaluate((scope) => {
+        const r1 = (v) => Math.round(v * 10) / 10;
         return [...document.querySelectorAll(scope + ' .pitch .tk')].map((tk) => {
           const c = tk.getBoundingClientRect();
-          const nm = tk.querySelector('.tk-name');
-          const rg = document.createRange();
-          rg.selectNodeContents(nm);
-          const t = rg.getBoundingClientRect();
+          const pill = tk.querySelector('.tk-name');
+          const nm = pill.querySelector('em');
+          const pr = pill.getBoundingClientRect();
+          const t = nm.getBoundingClientRect();
           return {
-            w: Math.round(c.width * 10) / 10,
-            h: Math.round(c.height * 10) / 10,
-            spill: t.left < c.left || t.right > c.right,
+            w: r1(c.width),
+            h: r1(c.height),
+            pw: r1(pr.width),
+            ph: r1(pr.height),
+            spill: t.left < pr.left + 2 || t.right > pr.right - 2,
             units: parseFloat(tk.style.getPropertyValue('--u')),
             font: parseFloat(getComputedStyle(nm).fontSize),
+            name: nm.textContent,
+            no: tk.querySelector('.tk-no')?.textContent ?? '',
+            kit: getComputedStyle(tk.querySelector('.tk-kit'), '::before').backgroundImage,
           };
         });
       }, scope);
-    const round = (list, where) => {
+    const numbers = (await readDb()).roster.numbers;
+    const same = (list, where) => {
       expect(list.length === 11, `${where}: 말 ${list.length}개`);
-      expect(list.every((t) => t.w === t.h && t.w === list[0].w), `${where}: 말이 같은 크기의 원이 아님 ${JSON.stringify(list.map((t) => [t.w, t.h]))}`);
-      expect(list.every((t) => !t.spill), `${where}: 이름이 원 밖으로 나감`);
+      const f = list[0];
+      expect(list.every((t) => t.w === f.w && t.h === f.h && t.pw === f.pw && t.ph === f.ph), `${where}: 말 크기가 서로 다름 ${JSON.stringify(list.map((t) => [t.w, t.h, t.pw]))}`);
+      expect(list.every((t) => !t.spill), `${where}: 이름이 타원 밖으로 나감`);
+      expect(list.every((t) => t.kit.includes('kit')), `${where}: 유니폼 그림이 없음`);
+      // 등번호: 명단에 번호가 있는 선수는 그 번호, 없는 선수(새 용병 등)는 비워 둔다(GK는 "GK")
+      expect(list.every((t) => t.no === (numbers[t.name] ?? '') || (t.no === 'GK' && !numbers[t.name])), `${where}: 등번호가 명단과 다름 ${JSON.stringify(list.map((t) => [t.name, t.no]))}`);
+      expect(list.some((t) => /^\d+$/.test(t.no)), `${where}: 등번호가 보이는 말이 없음`);
     };
-    round(await tokens('.app'), '편집 화면');
+    same(await tokens('.app'), '편집 화면');
     await page.locator('.g-head .btn', { hasText: '보여주기' }).tap();
     await page.locator('.show').waitFor();
     const shown = await tokens('.show');
-    round(shown, '보여주기');
+    same(shown, '보여주기');
     // 한글 3글자까지는 36px, 더 긴 이름만 줄어든다
     const size = Math.max(...shown.map((t) => t.font));
     expect(size >= 36, `이름 글자 ${size}px`);
@@ -515,7 +554,7 @@ const ORDER = [];
     expect(JSON.stringify((await day()).matches[1].pos) === before, '보여주기에서 말이 움직임');
     await shot('11-show');
     await page.locator('.show .btn').tap();
-    return `이름 글자 ${size}px · 말 지름 ${shown[0].w}px(모두 같은 원)`;
+    return `이름 글자 ${size}px · 말 ${shown[0].w}x${shown[0].h}px(모두 같은 크기) · 등번호 ${shown.filter((t) => /^\d+$/.test(t.no)).length}명`;
   });
   await check('크게 보기: 22명 × 6경기를 스크롤 없이, 칸 수정 가능', async () => {
     await tap('[data-role="count"]');

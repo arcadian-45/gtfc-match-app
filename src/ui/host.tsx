@@ -213,11 +213,11 @@ export function pick(o: PickOpts): Promise<string | undefined> {
 
 // ---------- 글자 입력(명단 관리, 새 상대 팀, 용병 실명에만 쓴다) ----------
 
-export function promptText(o: { title: string; value?: string; placeholder?: string; ok?: string; hint?: string }): Promise<string | undefined> {
+export function promptText(o: { title: string; value?: string; placeholder?: string; ok?: string; hint?: string; numeric?: boolean }): Promise<string | undefined> {
   return openLayer<string>((close) => <TextPrompt {...o} close={close} />);
 }
 
-function TextPrompt(o: { title: string; value?: string; placeholder?: string; ok?: string; hint?: string; close: Close<string> }) {
+function TextPrompt(o: { title: string; value?: string; placeholder?: string; ok?: string; hint?: string; numeric?: boolean; close: Close<string> }) {
   const [v, setV] = useState(o.value ?? '');
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => ref.current?.focus(), []);
@@ -231,8 +231,12 @@ function TextPrompt(o: { title: string; value?: string; placeholder?: string; ok
           class="input"
           value={v}
           placeholder={o.placeholder}
-          maxLength={30}
-          onInput={(e) => setV((e.target as HTMLInputElement).value)}
+          maxLength={o.numeric ? 3 : 30}
+          inputMode={o.numeric ? 'numeric' : undefined}
+          onInput={(e) => {
+            const raw = (e.target as HTMLInputElement).value;
+            setV(o.numeric ? raw.replace(/\D/g, '') : raw);
+          }}
           onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
         {o.hint && <div class="cf-body">{o.hint}</div>}

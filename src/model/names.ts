@@ -1,4 +1,4 @@
-import { NONE, NO_ASSIST, OPP, OWN_GOAL, type Attendee, type MatchDay } from './types';
+import { NONE, NO_ASSIST, OPP, OWN_GOAL, type Attendee, type MatchDay, type Roster } from './types';
 
 /** 표와 목록에 쓰는 이름. 용병은 구분이 보이게 한다. */
 export function label(a: Attendee): string {
@@ -11,6 +11,11 @@ export function label(a: Attendee): string {
 export function shortName(a: Attendee): string {
   if (a.kind === 'guest') return a.realName || a.name;
   return a.name;
+}
+
+/** 명단에 적어 둔 등번호. 새 용병이나 번호를 넣지 않은 선수는 빈 값. */
+export function jerseyNo(roster: Roster, a: Attendee): string {
+  return a.kind === 'guest' ? '' : (roster.numbers?.[a.name] ?? '');
 }
 
 export function findAttendee(day: MatchDay, id: string): Attendee | undefined {

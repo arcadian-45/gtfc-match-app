@@ -11,6 +11,8 @@ export const DEMO_ROSTER: Roster = {
   regulars: Array.from({ length: 6 }, (_, i) => `지인${i + 1}`),
   opponents: ['상대팀A', '상대팀B', '상대팀C'],
   venues: ['수원월드컵 인조1', '수원월드컵 인조2'],
+  // 예시: 회원은 이름의 숫자를 등번호로 쓰고, 용병은 번호를 넣지 않았다
+  numbers: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`선수${i + 1}`, String(i + 1)])),
 };
 
 const MEMBER_ORDER = [7, 12, 3, 21, 15, 1, 9, 30, 18, 4, 26, 11, 2, 33, 8, 19, 5, 24, 14, 28, 36, 10, 22, 6, 17, 40, 13, 31, 25, 20];

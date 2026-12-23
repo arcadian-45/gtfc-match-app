@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bodyHash, decodeBytes, mergeRoster, nextRev, parseCsv, parseRoster, resultCsv, resultFileName, rosterCsv, splitNames } from '../../src/model/csv';
+import { bodyHash, decodeBytes, mergeRoster, nextRev, parseCsv, parseRoster, resultCsv, resultFileName, rosterCsv, splitNames, splitPlayers } from '../../src/model/csv';
 import { isBlank, newDay, setGoal, setScore } from '../../src/model/day';
 import { DEMO_ROSTER } from '../../src/model/demo';
 import { distribute } from '../../src/model/lineup';
@@ -87,10 +87,36 @@ describe('명단 파일', () => {
   });
 
   it('기존 명단을 바꾸거나, 없는 이름만 추가할 수 있다', () => {
-    const base = { members: ['선수1', '선수2'], regulars: [], opponents: ['상대팀A'], venues: [] };
-    const inc = { members: ['선수2', '선수3'], regulars: ['지인1'], opponents: [], venues: ['구장1'] };
+    const base = { members: ['선수1', '선수2'], regulars: [], opponents: ['상대팀A'], venues: [], numbers: { 선수1: '7' } };
+    const inc = { members: ['선수2', '선수3'], regulars: ['지인1'], opponents: [], venues: ['구장1'], numbers: { 선수1: '99', 선수2: '10', 지인1: '5' } };
     expect(mergeRoster(base, inc, 'replace')).toEqual(inc);
-    expect(mergeRoster(base, inc, 'merge')).toEqual({ members: ['선수1', '선수2', '선수3'], regulars: ['지인1'], opponents: ['상대팀A'], venues: ['구장1'] });
+    // 추가할 때 등번호는 비어 있는 선수만 채운다(이미 넣은 번호는 그대로)
+    expect(mergeRoster(base, inc, 'merge')).toEqual({
+      members: ['선수1', '선수2', '선수3'],
+      regulars: ['지인1'],
+      opponents: ['상대팀A'],
+      venues: ['구장1'],
+      numbers: { 선수1: '7', 선수2: '10', 지인1: '5' },
+    });
+  });
+
+  it('셋째 열의 등번호를 읽고, 없는 파일(두 열)도 그대로 읽는다', () => {
+    const { roster } = parseRoster('구분,이름,등번호\n회원,선수1,7\n회원,선수2,\n회원,선수3,07번\n용병,지인1,10\n상대팀,상대팀A,3\n');
+    expect(roster.members).toEqual(['선수1', '선수2', '선수3']);
+    expect(roster.numbers).toEqual({ 선수1: '7', 선수3: '7', 지인1: '10' });
+    expect(parseRoster('회원,선수1\n용병,지인1\n').roster.numbers).toEqual({});
+    // 내보낸 파일에는 등번호 열이 있다
+    expect(rosterCsv(roster).split('\r\n').slice(0, 2)).toEqual(['\uFEFF구분,이름,등번호', '회원,선수1,7']);
+  });
+
+  it('시트에서 이름과 등번호 두 칸을 복사해 붙여넣으면 등번호도 읽는다', () => {
+    expect(splitPlayers('선수1\t7\n10\t선수2\n선수3\n선수4, 선수5\n선수1\t9')).toEqual([
+      { name: '선수1', no: '7' },
+      { name: '선수2', no: '10' },
+      { name: '선수3', no: '' },
+      { name: '선수4', no: '' },
+      { name: '선수5', no: '' },
+    ]);
   });
 
   it('여러 이름을 줄바꿈으로 붙여넣을 수 있다', () => {
