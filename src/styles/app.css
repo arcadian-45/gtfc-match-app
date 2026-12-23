@@ -119,8 +119,8 @@ button {
 .main {
   display: grid;
   grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
-  gap: 8px;
-  padding: 8px;
+  gap: 6px;
+  padding: 6px;
   min-height: 0;
 }
 .card {
@@ -469,15 +469,15 @@ button {
   width: 100%;
 }
 .hc.mno {
-  height: 32px;
+  height: 28px;
   font-size: 15px;
   font-weight: 750;
   gap: 5px;
   border-bottom: 1px solid var(--line);
 }
 .hc.score {
-  height: 36px;
-  font-size: 22px;
+  height: 32px;
+  font-size: 21px;
   font-weight: 800;
   letter-spacing: 0.02em;
   border-bottom: 1px solid var(--line);
@@ -487,10 +487,10 @@ button {
   font-weight: 600;
 }
 .hc.refs {
-  height: 32px;
+  height: 28px;
   flex-direction: column;
   font-size: 12px;
-  line-height: 1.25;
+  line-height: 1.12;
   color: var(--text);
   font-weight: 600;
   padding: 0 4px;
@@ -619,14 +619,14 @@ button {
   background: var(--blue-l);
 }
 .cn {
-  width: calc(min(var(--rh), 40px) - 6px);
-  height: calc(min(var(--rh), 40px) - 6px);
+  width: calc(min(var(--rh), 40px) - 4px);
+  height: calc(min(var(--rh), 40px) - 4px);
   border: 1.5px solid var(--text);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(14px, calc(var(--rh) * 0.42), 17px);
+  font-size: clamp(13px, calc(var(--rh) * 0.44), 17px);
   font-weight: 700;
   background: #fff;
 }
@@ -665,7 +665,7 @@ button {
   z-index: 2;
 }
 .more.down {
-  bottom: 56px;
+  bottom: 52px;
 }
 .lt-head .lab .hint {
   margin-right: auto;
@@ -675,7 +675,7 @@ button {
 
 .lt-pick {
   flex: none;
-  height: 52px;
+  height: 48px;
   display: grid;
   grid-template-columns: 38px 1fr;
   align-items: center;
@@ -689,7 +689,7 @@ button {
   font-weight: 750;
 }
 .pick-btn {
-  height: 44px;
+  height: 42px;
   border: 1.5px solid var(--blue);
   background: var(--blue-l);
   color: var(--blue);
@@ -707,20 +707,25 @@ button {
   color: var(--sub);
 }
 
-.lt-sum {
+.lt-foot {
   flex: none;
-  height: 34px;
+  height: 50px;
+  margin-top: auto;
   border-top: 1px solid var(--line-strong);
   display: flex;
   align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 8px;
+}
+.lt-sum {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 0 10px;
-  font-size: 14px;
-  white-space: nowrap;
-  overflow: hidden;
-  margin-top: auto;
 }
 .lt-sum .mtag {
+  flex: none;
   background: var(--blue);
   color: #fff;
   font-weight: 700;
@@ -729,18 +734,20 @@ button {
   border-radius: 4px;
 }
 .lt-sum .sc {
-  font-size: 17px;
+  flex: none;
+  font-size: 18px;
   font-weight: 800;
-}
-.lt-sum .k {
-  color: var(--sub);
-  font-weight: 600;
-  font-size: 12px;
+  white-space: nowrap;
 }
 .lt-sum .goals {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
 }
 .lt-sum .goals i {
   font-style: normal;
@@ -751,21 +758,16 @@ button {
   color: var(--orange);
   font-weight: 700;
 }
-.lt-act {
+.lt-foot .btn {
+  height: 40px;
+  padding: 0 12px;
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-top: 1px solid var(--line);
-}
-.lt-act .sp {
-  flex: 1;
 }
 .stale {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--orange);
   font-weight: 700;
+  flex: none;
 }
 
 /* ---------- 창 ---------- */

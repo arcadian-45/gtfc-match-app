@@ -11,8 +11,10 @@ interface Props {
   onScore: (mi: number) => void;
 }
 
-const MIN_ROW = 30;
+const FIT = 20; // 이 인원까지는 스크롤 없이 한 화면에 보이게 한다
+const MIN_ROW = 22;
 const MAX_ROW = 42;
+const PICK_H = 48;
 
 function NameCell({ a }: { a: Attendee }) {
   const guestNamed = a.kind === 'guest' && a.realName;
@@ -39,8 +41,8 @@ export function LineupTable({ day, sel, onSelect, onPick, onScore }: Props) {
   useLayoutEffect(() => {
     const mid = midRef.current!;
     const calc = () => {
-      const avail = mid.clientHeight - 52; // "이름 선택" 줄
-      const h = Math.max(MIN_ROW, Math.min(MAX_ROW, Math.floor(avail / Math.max(1, count))));
+      const avail = mid.clientHeight - PICK_H; // "이름 선택" 줄
+      const h = Math.max(MIN_ROW, Math.min(MAX_ROW, Math.floor(avail / Math.max(1, Math.min(count, FIT)))));
       setRh(h);
       // 줄이 반쯤 잘려 보이지 않도록 보이는 영역을 줄 높이의 배수로 맞춘다
       setMaxH(Math.max(1, Math.floor(avail / h)) * h);
@@ -192,29 +194,27 @@ export function LineupTable({ day, sel, onSelect, onPick, onScore }: Props) {
         )}
       </div>
 
-      <div class="lt-sum">
-        <span class="mtag">{sel + 1}경기</span>
-        <span class="sc">
-          {sm.gt} : {sm.opp}
-        </span>
-        <span class="k">득점(도움)</span>
-        <span class="goals">
-          {goals.length === 0 && <i>기록 없음</i>}
-          {goals.map((g, i) => (
-            <>
-              {i > 0 && <i> · </i>}
-              <span class={g.unset ? 'unset' : ''}>{g.text}</span>
-              {g.assist && <i>({g.assist})</i>}
-            </>
-          ))}
-        </span>
-      </div>
-      <div class="lt-act">
+      <div class="lt-foot">
+        <div class="lt-sum">
+          <span class="mtag">{sel + 1}경기</span>
+          <span class="sc">
+            {sm.gt} : {sm.opp}
+          </span>
+          <span class="goals">
+            {goals.length === 0 && <i>득점 기록 없음</i>}
+            {goals.map((g, i) => (
+              <>
+                {i > 0 && <i> · </i>}
+                <span class={g.unset ? 'unset' : ''}>{g.text}</span>
+                {g.assist && <i>({g.assist})</i>}
+              </>
+            ))}
+          </span>
+        </div>
+        {day.stale && <span class="stale">다시 분배 필요</span>}
         <button class="btn primary">자동 분배</button>
         <button class="btn">출석 받기</button>
         <button class="btn">크게 보기</button>
-        {day.stale && <span class="stale">출석이 바뀌었습니다. 다시 분배해 주세요</span>}
-        <span class="sp" />
         <button class="btn">경기 종료</button>
       </div>
     </section>
