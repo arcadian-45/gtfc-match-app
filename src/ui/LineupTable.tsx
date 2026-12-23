@@ -214,7 +214,8 @@ export function LineupTable(props: Props) {
                 onClick={() => props.onScore?.(mi)}
                 data-score={mi + 1}
               >
-                {blank ? '- : -' : `${m.gt} : ${m.opp}`}
+                {/* 누르는 곳이라는 것이 보이게 칸 안에 단추 모양(.hchip)으로 그린다. 누르는 영역은 칸 전체다 */}
+                <span class="hchip">{blank ? '- : -' : `${m.gt} : ${m.opp}`}</span>
               </button>
             );
           })}
@@ -237,22 +238,24 @@ export function LineupTable(props: Props) {
                 onClick={() => props.onRefs?.(mi)}
                 data-refs={mi + 1}
               >
-                {none ? (
-                  <span>심판 없음</span>
-                ) : (
-                  <>
-                    <span>
-                      <em>주</em>
-                      {r === NONE ? '없음' : nameOf(day, r)}
-                    </span>
-                    {ars.length > 0 && (
+                <span class="hchip">
+                  {none ? (
+                    <span>심판 없음</span>
+                  ) : (
+                    <>
                       <span>
-                        <em>부</em>
-                        {ars.join('·')}
+                        <em>주</em>
+                        {r === NONE ? '없음' : nameOf(day, r)}
                       </span>
-                    )}
-                  </>
-                )}
+                      {ars.length > 0 && (
+                        <span>
+                          <em>부</em>
+                          {ars.join('·')}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </span>
               </button>
             );
           })}
