@@ -10,7 +10,7 @@ export const DEMO_ROSTER: Roster = {
   members: Array.from({ length: 40 }, (_, i) => `선수${i + 1}`),
   regulars: Array.from({ length: 6 }, (_, i) => `지인${i + 1}`),
   opponents: ['상대팀A', '상대팀B', '상대팀C'],
-  venues: ['수원월드컵 인조1', '수원월드컵 인조2'],
+  venues: ['수원월드컵보조 인조1', '수원월드컵보조 인조2'],
   // 예시: 회원은 이름의 숫자를 등번호로 쓰고, 용병은 번호를 넣지 않았다
   numbers: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`선수${i + 1}`, String(i + 1)])),
 };

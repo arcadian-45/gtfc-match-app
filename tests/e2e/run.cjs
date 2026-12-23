@@ -195,7 +195,7 @@ const ROSTER_ROWS = [
   ...Array.from({ length: 40 }, (_, i) => ['회원', `선수${i + 1}`, String(i + 1)]),
   ...Array.from({ length: 6 }, (_, i) => ['용병', `지인${i + 1}`]),
   ['상대팀', '상대팀A'], ['상대팀', '상대팀B'], ['상대팀', '상대팀C'],
-  ['경기장', '수원월드컵 인조1'], ['경기장', '수원월드컵 인조2'],
+  ['경기장', '수원월드컵보조 인조1'], ['경기장', '수원월드컵보조 인조2'],
 ];
 // 출석 순서: 회원·자주 오는 용병·새 용병을 섞는다 (회원 18, 용병 4, 새 용병 8 = 30명)
 const ORDER = [];
@@ -302,7 +302,7 @@ const ORDER = [];
     await tap('[data-role="time"]');
     await option('06:00~09:00').tap();
     const d = await day();
-    expect(d.opponent === '상대팀A' && d.time === '06:00~09:00' && d.matchCount === 5 && d.venue === '수원월드컵 인조1', JSON.stringify([d.opponent, d.time, d.matchCount, d.venue]));
+    expect(d.opponent === '상대팀A' && d.time === '06:00~09:00' && d.matchCount === 5 && d.venue === '수원월드컵보조 인조1', JSON.stringify([d.opponent, d.time, d.matchCount, d.venue]));
   });
 
   // ===== 3. 출석 11명 → 상태 지정 → 분배, 이후 14 / 16 / 22 / 30명 =====
