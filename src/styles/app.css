@@ -124,6 +124,7 @@ button {
   padding-bottom: var(--sab);
 }
 .main {
+  grid-row: 2; /* 맨 위 줄이 고정(fixed)이라 격자 자리를 차지하지 않으므로, 본문 줄을 직접 정한다 */
   display: grid;
   grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
   gap: 6px;
@@ -141,7 +142,18 @@ button {
 
 /* ---------- 맨 위 줄 ---------- */
 .topbar {
-  background: var(--card);
+  /*
+   * 화면 위 가장자리에 고정한 불투명 막대여야 한다. iOS·iPadOS 26부터 홈 화면 앱은 위쪽에 시스템 흐림 띠가 생기는데,
+   * 위 가장자리에 폭 90% 이상·높이 10px 초과·불투명 배경의 fixed(또는 sticky) 요소가 닿아 있을 때만 사라진다.
+   * 그래서 격자 안에 두지 않고 고정한다. backdrop-filter나 반투명 배경을 쓰지 말 것.
+   */
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(56px + var(--sat));
+  z-index: 5;
+  background-color: var(--card);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -1490,7 +1502,8 @@ button:disabled {
   position: fixed;
   left: 50%;
   /* 맨 위 줄 높이 안에 띄운다: 아래쪽 "이름 선택"·운영 버튼, 이름 목록, 스코어 창을 가리지 않는다 */
-  top: calc(4px + var(--sat));
+  /* 위 가장자리에서 4px 지점은 비워 둔다(시스템이 그 지점에서 맨 위 줄을 찾는다) */
+  top: calc(6px + var(--sat));
   transform: translateX(-50%);
   z-index: 90;
   background: var(--ink);
