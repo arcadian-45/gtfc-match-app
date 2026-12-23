@@ -212,7 +212,7 @@ export function LineupTable({ day, sel, onSelect, onPick, onScore }: Props) {
           </span>
         </div>
         {day.stale && <span class="stale">다시 분배 필요</span>}
-        <button class="btn primary">자동 분배</button>
+        <button class="btn soft">자동 분배</button>
         <button class="btn">출석 받기</button>
         <button class="btn">크게 보기</button>
         <button class="btn">경기 종료</button>

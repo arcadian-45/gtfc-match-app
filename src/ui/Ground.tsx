@@ -31,7 +31,7 @@ export function Ground({ day, mi, onShow }: Props) {
           이전 경기 배치
         </button>
         <span class="sp" />
-        <button class="btn sm outline" onClick={onShow}>
+        <button class="btn sm soft" onClick={onShow}>
           보여주기
         </button>
       </div>
