@@ -17,13 +17,16 @@ interface Props {
 /** 세로 좌표(위가 상대 골대)를 가로 그라운드(오른쪽이 상대 골대) 좌표로 바꾼다. */
 function toLandscape(p: Pos): Pos {
   const x = 8 + ((92 - p.y) / 77) * 84;
-  return { x: Math.max(7, Math.min(93, x)), y: 9 + (p.x / 100) * 80 };
+  return { x: Math.max(7, Math.min(93, x)), y: 7 + (p.x / 100) * 86 };
 }
 
 export function Token({ name, no, gk, cls = '' }: { name: string; no?: number; gk?: boolean; cls?: string }) {
+  // 이름이 길수록 글자를 조금 줄여 둥근 모양을 유지한다
+  const len = [...name].length;
+  const size = len >= 5 ? 'n5' : len === 4 ? 'n4' : '';
   return (
-    <div class={`tk ${gk ? 'gk' : ''} ${cls}`}>
-      <span class="tk-disc">{gk ? 'GK' : no}</span>
+    <div class={`tk ${size} ${gk ? 'gk' : ''} ${cls}`}>
+      <span class="tk-no">{gk ? 'GK' : (no ?? '')}</span>
       <span class="tk-name">{name}</span>
     </div>
   );

@@ -18,8 +18,8 @@ const SLOTS: Record<FormationId, Pos[]> = {
 // 포메이션을 정하지 않았을 때 새로 뽑힌 선수가 모이는 자리(그라운드 가운데)
 const CENTER: Pos[] = [
   ...row(50, [40, 60, 20, 80]),
-  ...row(37, [40, 60, 20, 80]),
-  ...row(63, [40, 60, 20, 80]),
+  ...row(35, [40, 60, 20, 80]),
+  ...row(65, [40, 60, 20, 80]),
 ];
 
 export function formationSlots(f: Formation): Pos[] {

@@ -362,8 +362,8 @@ button {
 .tok.dragging {
   opacity: 0.28;
 }
-.tok.target .tk-disc {
-  box-shadow: 0 0 0 4px #fff, 0 0 0 7px var(--ink);
+.tok.target .tk {
+  box-shadow: 0 0 0 4px #fff, 0 0 0 8px var(--ink);
 }
 .tok.ghost {
   position: fixed;
@@ -371,48 +371,57 @@ button {
   pointer-events: none;
   transform: translate(-50%, -50%) scale(1.12);
 }
-/* 말: 번호가 든 둥근 원 + 이름표 */
+/* 말: 둥근 판 안에 작은 번호(고른 순서)와 이름. 이름이 길면 옆으로 조금 늘어난다 */
 .tk {
+  --tk: 58px;
+  height: var(--tk);
+  min-width: var(--tk);
+  padding: 0 5px 3px;
+  border-radius: 999px;
+  background: #fff;
+  border: 3px solid var(--blue);
+  color: var(--text);
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  /* 아래쪽 그림자로 판이 살짝 떠 보이게 한다 */
+  box-shadow: 0 3px 0 rgba(13, 38, 26, 0.45), 0 6px 12px rgba(13, 38, 26, 0.25);
 }
-.tk-disc {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--blue);
-  color: #fff;
-  border: 2.5px solid #fff;
-  display: grid;
-  place-items: center;
-  font-size: 15px;
+.tk-no {
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: -0.04em;
   line-height: 1;
-  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.3);
-  position: relative;
-  z-index: 1;
+  color: var(--blue);
+  letter-spacing: 0;
+  margin-bottom: 1px;
 }
 .tk-name {
-  margin-top: -5px;
-  background: #fff;
-  color: var(--text);
-  border-radius: 8px;
-  padding: 5px 8px 2px;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.15;
+  letter-spacing: -0.04em;
   white-space: nowrap;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.22);
 }
-.tk.gk .tk-disc {
+.tk.n4 .tk-name {
+  font-size: 14.5px;
+}
+.tk.n5 .tk-name {
+  font-size: 13px;
+}
+.tk.gk {
   background: var(--ink);
-  font-size: 11px;
-  letter-spacing: 0;
+  border-color: #fff;
+  color: #fff;
 }
-.tk.bench .tk-disc {
-  background: var(--mute);
+.tk.gk .tk-no {
+  color: #ffd84d;
+}
+.tk.bench {
+  border-color: var(--mute);
+}
+.tk.bench .tk-no {
+  color: var(--mute);
 }
 .pitch-empty {
   position: absolute;
@@ -1170,21 +1179,19 @@ button {
   border-radius: 0;
   padding: 14px;
 }
-.show .tk-disc {
-  width: 50px;
-  height: 50px;
-  font-size: 26px;
-  border-width: 3px;
+.show .tk {
+  --tk: clamp(96px, 14.5dvh, 122px);
+  padding: 0 12px 5px;
+  border-width: 5px;
+  box-shadow: 0 5px 0 rgba(13, 38, 26, 0.45), 0 10px 20px rgba(13, 38, 26, 0.25);
 }
-.show .tk.gk .tk-disc {
-  font-size: 18px;
+.show .tk-no {
+  font-size: 20px;
+  margin-bottom: 2px;
 }
-.show .tk-name {
-  margin-top: -8px;
-  padding: 9px 14px 4px;
-  font-size: 38px;
-  letter-spacing: -0.03em;
-  border-radius: 14px;
+.show .tk .tk-name {
+  font-size: 36px;
+  line-height: 1.1;
 }
 .show-side {
   border-left: 1px solid var(--line-strong);
