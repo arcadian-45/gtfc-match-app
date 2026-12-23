@@ -1,24 +1,12 @@
 // 시안·테스트용 예시 데이터. 실명은 절대 넣지 않는다("선수1" 형식만 사용).
+import { emptyMatch, newDay } from './day';
+import { layout } from './formations';
 import { distribute, restingIds } from './lineup';
-import { NO_ASSIST, NONE, type Attendee, type Match, type MatchDay } from './types';
+import { NO_ASSIST, NONE, type Attendee, type MatchDay, type Roster } from './types';
 
-export function emptyMatch(): Match {
-  return {
-    field: [],
-    gk: '',
-    gkManual: false,
-    pins: {},
-    refs: [NONE, NONE, NONE],
-    gt: 0,
-    opp: 0,
-    goals: [],
-    confirmed: false,
-    formation: '4-4-2',
-    pos: {},
-  };
-}
+export { emptyMatch };
 
-export const DEMO_ROSTER = {
+export const DEMO_ROSTER: Roster = {
   members: Array.from({ length: 40 }, (_, i) => `선수${i + 1}`),
   regulars: Array.from({ length: 6 }, (_, i) => `지인${i + 1}`),
   opponents: ['상대팀A', '상대팀B', '상대팀C'],
@@ -27,7 +15,8 @@ export const DEMO_ROSTER = {
 
 const MEMBER_ORDER = [7, 12, 3, 21, 15, 1, 9, 30, 18, 4, 26, 11, 2, 33, 8, 19, 5, 24, 14, 28, 36, 10, 22, 6, 17, 40, 13, 31, 25, 20];
 
-export function demoDay(n: number): MatchDay {
+/** 회원과 용병을 섞은 출석자 n명. */
+export function demoAttendees(n: number): Attendee[] {
   const attendees: Attendee[] = [];
   let mi = 0;
   let guest = 0;
@@ -42,24 +31,16 @@ export function demoDay(n: number): MatchDay {
       attendees.push({ id, kind: 'member', name: `선수${MEMBER_ORDER[mi++]}`, status: { type: 'normal' } });
     }
   }
+  return attendees;
+}
+
+export function demoDay(n: number): MatchDay {
+  const attendees = demoAttendees(n);
   if (n >= 14) {
     attendees[n - 2].status = { type: 'late', from: 2 };
     attendees[3].status = { type: 'early', from: 5 };
   }
-  let day: MatchDay = {
-    id: 'GT-261219-A7K2',
-    rev: 1,
-    savedRev: 0,
-    date: '2026-12-19',
-    time: '06:00~09:00',
-    venue: DEMO_ROSTER.venues[0],
-    opponent: DEMO_ROSTER.opponents[0],
-    matchCount: 5,
-    attendees,
-    matches: Array.from({ length: 6 }, emptyMatch),
-    stale: false,
-    distributed: false,
-  };
+  let day: MatchDay = { ...newDay(DEMO_ROSTER, '2026-12-19'), id: 'DEMO-0001', opponent: DEMO_ROSTER.opponents[0], attendees };
   if (n >= 22) {
     // 용병 한 명이 전 경기 GK를 맡는 경우
     for (let i = 0; i < day.matchCount; i++) {
@@ -67,12 +48,15 @@ export function demoDay(n: number): MatchDay {
       day.matches[i].gkManual = true;
     }
   }
-  day.matches[1].formation = '4-3-3';
-  day.matches[2].formation = '4-2-3-1';
   day = distribute(day);
+  const m = day.matches;
+  const formations = ['4-4-2', '4-3-3', '4-2-3-1', '', ''] as const;
+  formations.forEach((f, i) => {
+    m[i].formation = f;
+    m[i].pos = layout(f, m[i].field, m[i].gk);
+  });
 
   const pick = (i: number, k: number) => restingIds(day, i)[k] ?? NONE;
-  const m = day.matches;
   m[0].refs = [pick(0, 0), NONE, NONE];
   m[1].refs = [pick(1, 0), pick(1, 1), NONE];
   m[2].refs = [pick(2, 0), pick(2, 1), pick(2, 2)];
@@ -90,7 +74,5 @@ export function demoDay(n: number): MatchDay {
     { scorer: m[2].field[5], assist: NO_ASSIST },
     { scorer: NONE, assist: NONE },
   ];
-  // 직접 바꾼 칸(고정) 표시 예시
-  if (n >= 16) m[3].pins = { [m[3].field[1]]: 'in' };
   return day;
 }

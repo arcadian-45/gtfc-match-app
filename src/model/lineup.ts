@@ -1,5 +1,6 @@
-import { layout, formationSlots, GK_POS } from './formations';
-import type { Attendee, Match, MatchDay } from './types';
+// 라인업 계산: 출전 가능 여부, 칸 상태, 자동 분배, 그라운드 말 위치 맞추기.
+import { freeSlot, GK_POS } from './formations';
+import type { Attendee, Match, MatchDay, Pos } from './types';
 
 export const FIELD_SIZE = 10;
 
@@ -19,12 +20,7 @@ export function cellState(a: Attendee, match: Match, m: number): CellState {
   return 'rest';
 }
 
-/** 필드 선수를 출석 순번순으로 정렬해 돌려준다(원 안의 번호 = 이 배열의 위치 + 1). */
-export function orderedField(day: MatchDay, mi: number): string[] {
-  const set = new Set(day.matches[mi].field);
-  return day.attendees.filter((a) => set.has(a.id)).map((a) => a.id);
-}
-
+/** 그 경기에 올 수 있지만 뛰지 않는 사람(출석 순번순). */
 export function restingIds(day: MatchDay, mi: number): string[] {
   const match = day.matches[mi];
   return day.attendees
@@ -32,9 +28,16 @@ export function restingIds(day: MatchDay, mi: number): string[] {
     .map((a) => a.id);
 }
 
-export function fieldCount(day: MatchDay, id: string): number {
+/** 필드 출전 경기 수. upto를 주면 1경기부터 그 경기(0부터 세는 번호)까지만 센다. */
+export function fieldCount(day: MatchDay, id: string, upto = day.matchCount - 1): number {
   let n = 0;
-  for (let i = 0; i < day.matchCount; i++) if (day.matches[i].field.includes(id)) n++;
+  for (let i = 0; i <= upto && i < day.matchCount; i++) if (day.matches[i].field.includes(id)) n++;
+  return n;
+}
+
+export function gkCount(day: MatchDay, id: string): number {
+  let n = 0;
+  for (let i = 0; i < day.matchCount; i++) if (day.matches[i].gk === id) n++;
   return n;
 }
 
@@ -52,10 +55,10 @@ export function matchWarning(day: MatchDay, mi: number): MatchWarning {
 }
 
 /** 한 명이 전 경기 GK로 직접 지정돼 있으면 필드 분배에서 뺀다. */
-function fixedKeepers(day: MatchDay): Set<string> {
+export function fixedKeepers(day: MatchDay): Set<string> {
   const out = new Set<string>();
   const first = day.matches[0];
-  if (!first?.gk || !first.gkManual) return out;
+  if (!first?.gk) return out;
   for (let i = 0; i < day.matchCount; i++) {
     const m = day.matches[i];
     if (m.gk !== first.gk || !(m.gkManual || m.confirmed)) return out;
@@ -65,16 +68,17 @@ function fixedKeepers(day: MatchDay): Set<string> {
 }
 
 /**
- * 자동 분배. 확정된 경기는 건드리지 않고, 직접 바꾼 칸(pins)과 직접 지정한 GK는 유지한다.
- * 규칙 우선순위: 필드 출전 수 균등(1경기 이내) > 2경기 연속 대기 회피 > 출석 순번.
+ * 자동 분배. 확정된 경기는 건드리지 않고, 직접 고른 칸(pins)과 직접 지정한 GK는 유지한다.
+ * 규칙 우선순위: 필드 출전 수 균등(끝까지 뛰는 선수끼리 1경기 이내) > 2경기 연속 대기 회피 > 출석 순번.
+ * 인원이 모자라 GK까지 11명이 안 되는 경기는 GK 1명을 먼저 세우고 나머지를 필드에 넣는다.
  */
 export function distribute(day: MatchDay): MatchDay {
   const N = day.matchCount;
   const people = day.attendees;
   const order = new Map(people.map((a, i) => [a.id, i]));
-  const byId = new Map(people.map((a) => [a.id, a]));
   const matches = day.matches.map((m) => ({ ...m, field: [...m.field], pins: { ...m.pins }, pos: { ...m.pos } }));
-  const keepers = fixedKeepers(day);
+  const next: MatchDay = { ...day, matches, stale: false, distributed: true };
+  const keepers = fixedKeepers(next);
 
   // 선수 1명이 한 경기에서 필드로 뛸 기대 비율(늦참/조퇴 선수의 몫 계산용)
   let slotsTotal = 0;
@@ -88,17 +92,16 @@ export function distribute(day: MatchDay): MatchDay {
 
   const played = new Map<string, number>(people.map((a) => [a.id, 0]));
   const availSoFar = new Map<string, number>(people.map((a) => [a.id, 0]));
-  const gkCount = new Map<string, number>(people.map((a) => [a.id, 0]));
+  const gkTimes = new Map<string, number>(people.map((a) => [a.id, 0]));
   const restedLast = new Map<string, boolean>(people.map((a) => [a.id, false]));
+  const byOrder = (a: string, b: string) => order.get(a)! - order.get(b)!;
 
   for (let mi = 0; mi < N; mi++) {
     const match = matches[mi];
-    const mno = mi + 1;
-    const avail = people.filter((a) => isAvailable(a, mno)).map((a) => a.id);
+    const avail = people.filter((a) => isAvailable(a, mi + 1)).map((a) => a.id);
 
     if (!match.confirmed) {
-      // 지금 없는 사람에 대한 지정은 지운다
-      if (match.gk && (!byId.has(match.gk) || !avail.includes(match.gk))) {
+      if (match.gk && !avail.includes(match.gk)) {
         match.gk = '';
         match.gkManual = false;
       }
@@ -106,34 +109,28 @@ export function distribute(day: MatchDay): MatchDay {
       for (const id of Object.keys(match.pins)) if (!avail.includes(id)) delete match.pins[id];
 
       const cands = avail.filter((id) => id !== match.gk && !keepers.has(id) && match.pins[id] !== 'out');
-      const forced = cands.filter((id) => match.pins[id] === 'in').slice(0, FIELD_SIZE);
+      // 직접 고른 선수는 고른 순서 그대로 앞에 둔다
+      const forced = match.field.filter((id) => cands.includes(id) && match.pins[id] === 'in').slice(0, FIELD_SIZE);
       const free = cands.filter((id) => !forced.includes(id));
       const key = (id: string) => played.get(id)! - availSoFar.get(id)! * rate;
-      free.sort(
-        (a, b) =>
-          key(a) - key(b) ||
-          Number(restedLast.get(b)) - Number(restedLast.get(a)) ||
-          order.get(a)! - order.get(b)!,
-      );
+      free.sort((a, b) => key(a) - key(b) || Number(restedLast.get(b)) - Number(restedLast.get(a)) || byOrder(a, b));
 
       let slots = FIELD_SIZE - forced.length;
-      // 인원이 모자라면(GK까지 11명이 안 되면) GK 1명을 먼저 남기고 나머지를 필드에 넣는다
-      const pinnedOutAvail = avail.filter((id) => match.pins[id] === 'out' && id !== match.gk).length;
-      if (!match.gk && free.length <= slots && pinnedOutAvail === 0 && free.length > 0 && forced.length + free.length > 1) {
-        slots = free.length - 1;
-        // GK 횟수가 가장 적은 사람을 남긴다
-        const g = [...free].sort(
-          (a, b) => gkCount.get(a)! - gkCount.get(b)! || played.get(b)! - played.get(a)! || order.get(a)! - order.get(b)!,
-        )[0];
+      const pinnedOut = avail.some((id) => match.pins[id] === 'out' && id !== match.gk);
+      if (!match.gk && !pinnedOut && free.length > 0 && free.length <= slots && forced.length + free.length > 1) {
+        // 인원 부족: GK 횟수가 가장 적은 사람을 GK로 먼저 세운다
+        const g = [...free].sort((a, b) => gkTimes.get(a)! - gkTimes.get(b)! || played.get(b)! - played.get(a)! || byOrder(a, b))[0];
         free.splice(free.indexOf(g), 1);
         match.gk = g;
+        slots = free.length;
       }
-      match.field = [...forced, ...free.slice(0, Math.max(0, slots))];
+      const picked = free.slice(0, Math.max(0, slots)).sort(byOrder);
+      match.field = [...forced, ...picked];
 
       if (!match.gk) {
         // 쉬는 선수 중 GK 횟수가 적은 사람(같으면 순번이 빠른 사람)을 제안
         const rest = avail.filter((id) => !match.field.includes(id) && !keepers.has(id));
-        rest.sort((a, b) => gkCount.get(a)! - gkCount.get(b)! || order.get(a)! - order.get(b)!);
+        rest.sort((a, b) => gkTimes.get(a)! - gkTimes.get(b)! || byOrder(a, b));
         match.gk = rest[0] ?? '';
       }
     }
@@ -142,15 +139,14 @@ export function distribute(day: MatchDay): MatchDay {
       availSoFar.set(id, availSoFar.get(id)! + 1);
       const inField = match.field.includes(id);
       if (inField) played.set(id, played.get(id)! + 1);
-      if (match.gk === id) gkCount.set(id, gkCount.get(id)! + 1);
+      if (match.gk === id) gkTimes.set(id, gkTimes.get(id)! + 1);
       restedLast.set(id, !inField && match.gk !== id);
     }
   }
 
-  const next: MatchDay = { ...day, matches, stale: false, distributed: true };
   balance(next, keepers);
   reduceConsecutiveRest(next);
-  for (let mi = 0; mi < N; mi++) if (!next.matches[mi].confirmed) syncPositions(next, mi);
+  for (let mi = 0; mi < N; mi++) if (!matches[mi].confirmed) syncPositions(next, mi);
   return next;
 }
 
@@ -161,7 +157,7 @@ function balance(day: MatchDay, keepers: Set<string>): void {
     const counts = full.map((id) => [id, fieldCount(day, id)] as const).sort((a, b) => a[1] - b[1]);
     if (counts.length < 2 || counts[counts.length - 1][1] - counts[0][1] < 2) return;
     let done = false;
-    outer: for (let hi = counts.length - 1; hi > 0 && !done; hi--) {
+    outer: for (let hi = counts.length - 1; hi > 0; hi--) {
       for (let lo = 0; lo < hi; lo++) {
         if (counts[hi][1] - counts[lo][1] < 2) break;
         if (swapOnce(day, counts[hi][0], counts[lo][0])) {
@@ -176,10 +172,10 @@ function balance(day: MatchDay, keepers: Set<string>): void {
 
 /** a가 필드, b가 대기(또는 자동 GK)인 미확정 경기를 찾아 서로 바꾼다. */
 function swapOnce(day: MatchDay, a: string, b: string): boolean {
+  const bp = day.attendees.find((x) => x.id === b)!;
   for (let mi = 0; mi < day.matchCount; mi++) {
     const m = day.matches[mi];
     if (m.confirmed || m.pins[a] || m.pins[b]) continue;
-    const bp = day.attendees.find((x) => x.id === b)!;
     if (!m.field.includes(a) || m.field.includes(b) || !isAvailable(bp, mi + 1)) continue;
     if (m.gk === b && m.gkManual) continue;
     m.field = m.field.map((id) => (id === a ? b : id));
@@ -189,7 +185,7 @@ function swapOnce(day: MatchDay, a: string, b: string): boolean {
   return false;
 }
 
-function consecutiveRests(day: MatchDay): number {
+export function consecutiveRests(day: MatchDay): number {
   let n = 0;
   for (const a of day.attendees) {
     let prev = false;
@@ -206,12 +202,10 @@ function consecutiveRests(day: MatchDay): number {
 /** 출전 수는 그대로 두고, 두 경기에서 두 선수의 출전/대기를 맞바꿔 연속 대기를 줄인다. */
 function reduceConsecutiveRest(day: MatchDay): void {
   const N = day.matchCount;
-  const isRest = (m: Match, id: string, mno: number) => {
-    const a = day.attendees.find((x) => x.id === id)!;
-    return isAvailable(a, mno) && m.gk !== id && !m.field.includes(id);
-  };
+  const person = new Map(day.attendees.map((a) => [a.id, a]));
+  const isRest = (m: Match, id: string, mno: number) => isAvailable(person.get(id)!, mno) && m.gk !== id && !m.field.includes(id);
   let best = consecutiveRests(day);
-  for (let guard = 0; guard < 60 && best > 0; guard++) {
+  for (let guard = 0; guard < 80 && best > 0; guard++) {
     let improved = false;
     for (let m1 = 0; m1 < N && !improved; m1++) {
       for (let m2 = 0; m2 < N && !improved; m2++) {
@@ -244,29 +238,24 @@ function reduceConsecutiveRest(day: MatchDay): void {
   }
 }
 
-/** 라인업이 바뀐 뒤 그라운드 말 위치를 맞춘다. 남은 사람은 제자리, 새로 들어온 사람은 빈 자리로. */
+const atGoal = (p: Pos) => Math.abs(p.x - GK_POS.x) < 1 && Math.abs(p.y - GK_POS.y) < 1;
+
+/**
+ * 라인업이 바뀐 뒤 그라운드 말 위치를 맞춘다.
+ * 남은 사람은 제자리, 새로 들어온 사람은 나간 사람 자리나 빈 자리(포메이션 미지정이면 가운데)로.
+ */
 export function syncPositions(day: MatchDay, mi: number): void {
   const m = day.matches[mi];
-  const field = orderedField(day, mi);
-  const had = Object.keys(m.pos).length > 0;
-  if (!had) {
-    m.pos = layout(m.formation, field, m.gk);
-    return;
-  }
-  const pos: typeof m.pos = {};
-  const stay = field.filter((id) => m.pos[id] && !(Math.abs(m.pos[id].y - GK_POS.y) < 1 && Math.abs(m.pos[id].x - GK_POS.x) < 1));
-  for (const id of stay) pos[id] = m.pos[id];
-  const taken = Object.values(pos);
-  const freeSlots = formationSlots(m.formation).filter((s) => !taken.some((p) => Math.hypot(p.x - s.x, p.y - s.y) < 8));
-  // 나간 사람이 서 있던 자리를 먼저 쓴다
+  const pos: Record<string, Pos> = {};
+  for (const id of m.field) if (m.pos[id] && !atGoal(m.pos[id])) pos[id] = m.pos[id];
   const vacated = Object.entries(m.pos)
-    .filter(([id]) => !field.includes(id) && id !== m.gk)
-    .map(([, p]) => p)
-    .filter((p) => Math.abs(p.y - GK_POS.y) >= 1);
-  const pool = [...vacated, ...freeSlots];
-  for (const id of field) {
+    .filter(([id, p]) => !m.field.includes(id) && id !== m.gk && !atGoal(p))
+    .map(([, p]) => p);
+  for (const id of m.field) {
     if (pos[id]) continue;
-    pos[id] = pool.shift() ?? { x: 50, y: 36 };
+    const taken = Object.values(pos);
+    const reuse = vacated.findIndex((v) => !taken.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < 9));
+    pos[id] = reuse >= 0 ? vacated.splice(reuse, 1)[0] : freeSlot(m.formation, taken);
   }
   if (m.gk) pos[m.gk] = { ...GK_POS };
   m.pos = pos;

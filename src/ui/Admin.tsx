@@ -1,0 +1,278 @@
+// 관리 메뉴: 명단(회원·용병·상대 팀·경기장), 경기(새 경기·최근 경기), 앱 정보(버전·오프라인·새 버전).
+import { useState } from 'preact/hooks';
+import { splitNames } from '../model/csv';
+import { isBlank } from '../model/day';
+import { totals } from '../model/names';
+import type { Roster } from '../model/types';
+import { APP_VERSION, BUILD_ID } from '../platform';
+import { applyUpdate, checkForUpdate } from '../pwa/register';
+import { deleteDay, getState, KEEP_DAYS, mutateBoth, mutateRoster, openDay, sortDays, useStore } from '../store/store';
+import { exportRosterFlow, importRosterFlow, newDayFlow } from './actions';
+import { confirmBox, Overlay, pick, promptText, toast } from './host';
+import { fmtDate } from './TopBar';
+
+type Tab = 'roster' | 'days' | 'app';
+type ListKey = keyof Roster;
+
+const LISTS: { key: ListKey; label: string; unit: string }[] = [
+  { key: 'members', label: '회원', unit: '명' },
+  { key: 'regulars', label: '자주 오는 용병', unit: '명' },
+  { key: 'opponents', label: '상대 팀', unit: '곳' },
+  { key: 'venues', label: '경기장', unit: '곳' },
+];
+
+const collator = new Intl.Collator('ko', { numeric: true });
+
+function RosterTab() {
+  const s = useStore();
+  const [key, setKey] = useState<ListKey>('members');
+  const [text, setText] = useState('');
+  const list = [...s.roster[key]].sort(collator.compare);
+  const meta = LISTS.find((l) => l.key === key)!;
+
+  const add = () => {
+    const names = splitNames(text);
+    if (names.length === 0) return;
+    const fresh = names.filter((n) => !s.roster[key].includes(n));
+    mutateRoster((r) => void r[key].push(...fresh));
+    setText('');
+    toast(fresh.length === names.length ? `${fresh.length}${meta.unit} 추가` : `${fresh.length}${meta.unit} 추가 (이미 있는 이름 ${names.length - fresh.length}개 제외)`);
+  };
+
+  const edit = async (name: string) => {
+    const act = await pick({
+      title: name,
+      cols: 2,
+      groups: [{ options: [{ value: 'edit', label: '이름 수정' }, { value: 'del', label: '삭제', tone: 'warn' }] }],
+    });
+    if (act === 'del') {
+      const ok = await confirmBox({ title: `${name} 삭제`, body: `${meta.label} 목록에서 지웁니다. 이미 입력한 경기 기록은 바뀌지 않습니다.`, ok: '삭제', danger: true });
+      if (ok === true) mutateRoster((r) => void (r[key] = r[key].filter((n) => n !== name)));
+    } else if (act === 'edit') {
+      const v = await promptText({ title: `${meta.label} 이름 수정`, value: name, ok: '저장' });
+      if (!v || v === name) return;
+      if (getState().roster[key].includes(v)) return void toast('이미 있는 이름입니다', { tone: 'warn' });
+      // 오늘 출석 명단에 있는 같은 이름도 함께 바꾼다
+      mutateBoth((d, r) => {
+        r[key] = r[key].map((n) => (n === name ? v : n));
+        const kind = key === 'members' ? 'member' : key === 'regulars' ? 'regular' : null;
+        if (kind) for (const a of d.attendees) if (a.kind === kind && a.name === name) a.name = v;
+        if (key === 'opponents' && d.opponent === name) d.opponent = v;
+        if (key === 'venues' && d.venue === name) d.venue = v;
+      });
+    }
+  };
+
+  const clearAll = async () => {
+    if (list.length === 0) return;
+    const ok = await confirmBox({ title: `${meta.label} 목록 비우기`, body: `${list.length}${meta.unit}을 모두 지웁니다. "되돌리기"로 복구할 수 있습니다.`, ok: '모두 삭제', danger: true });
+    if (ok === true) mutateRoster((r) => void (r[key] = []));
+  };
+
+  return (
+    <div class="ad-roster">
+      <div class="ad-row">
+        <div class="seg">
+          {LISTS.map((l) => (
+            <button key={l.key} class={key === l.key ? 'on' : ''} onClick={() => setKey(l.key)} data-list={l.key}>
+              {l.label} <span>{s.roster[l.key].length}</span>
+            </button>
+          ))}
+        </div>
+        <span class="sp" />
+        <button class="btn soft" onClick={importRosterFlow} data-role="import-roster">
+          명단 불러오기
+        </button>
+        <button class="btn" onClick={exportRosterFlow} data-role="export-roster">
+          명단 내보내기
+        </button>
+      </div>
+      <div class="ad-cols">
+        <div class="ad-list">
+          {list.length === 0 ? (
+            <div class="ad-empty">
+              {meta.label} 목록이 비어 있습니다.
+              <br />
+              오른쪽에 이름을 붙여넣거나 "명단 불러오기"로 파일을 넣어 주세요.
+            </div>
+          ) : (
+            <div class="ad-chips">
+              {list.map((n) => (
+                <button key={n} class="ad-chip" onClick={() => edit(n)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div class="ad-add">
+          <div class="pm-k">{meta.label} 추가</div>
+          <textarea
+            class="input area"
+            value={text}
+            placeholder={'이름을 한 줄에 하나씩 입력하거나\n여러 이름을 한 번에 붙여넣으세요'}
+            onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+            data-role="names-input"
+          />
+          <button class="btn primary" onClick={add} data-role="names-add">
+            추가
+          </button>
+          <button class="btn" onClick={clearAll}>
+            이 목록 비우기
+          </button>
+          <div class="ed-note">이름을 누르면 수정하거나 삭제할 수 있습니다. 명단 파일은 "구분, 이름" 두 열의 CSV입니다(구분: 회원, 용병, 상대팀, 경기장).</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DaysTab({ onClose }: { onClose: () => void }) {
+  const s = useStore();
+  const days = sortDays(s.days);
+  const remove = async (id: string) => {
+    const d = s.days.find((x) => x.id === id)!;
+    const ok = await confirmBox({
+      title: `${fmtDate(d.date)} 경기 삭제`,
+      body: d.savedRev === 0 && !isBlank(d) ? '결과 파일을 저장하지 않은 경기입니다. 삭제하면 되돌릴 수 없습니다.' : '삭제하면 되돌릴 수 없습니다.',
+      ok: '삭제',
+      danger: true,
+    });
+    if (ok === true) deleteDay(id);
+  };
+  return (
+    <div class="ad-days">
+      <div class="ad-row">
+        <button
+          class="btn primary"
+          onClick={async () => {
+            if (await newDayFlow()) onClose();
+          }}
+          data-role="new-day"
+        >
+          새 경기 시작
+        </button>
+        <span class="ed-note">최근 {KEEP_DAYS}경기일만 보관하고 오래된 것부터 자동으로 지웁니다. 결과 파일을 저장하지 않은 경기는 지우지 않습니다.</span>
+      </div>
+      <div class="ad-daylist">
+        {days.map((d) => {
+          const t = totals(d);
+          const cur = d.id === s.currentId;
+          return (
+            <div key={d.id} class={`ad-day ${cur ? 'cur' : ''}`} data-day={d.id}>
+              <div class="ad-day-main">
+                <b>{fmtDate(d.date)}</b>
+                <span>
+                  GT FC {t.gt} : {t.opp} {d.opponent || '상대 팀 미정'} · 출석 {d.attendees.length}명 · {d.matchCount}경기
+                </span>
+                <small>고유번호 {d.id}</small>
+              </div>
+              {cur && <span class="tag accent big">지금 열려 있음</span>}
+              {d.savedRev > 0 ? <span class="tag mute big">저장됨 · 수정 {d.savedRev}차</span> : !isBlank(d) && <span class="tag warn big">결과 파일 미저장</span>}
+              <button
+                class="btn"
+                disabled={cur}
+                onClick={() => {
+                  openDay(d.id);
+                  onClose();
+                  toast(`${fmtDate(d.date)} 경기를 열었습니다`);
+                }}
+                data-role="open-day"
+              >
+                열기
+              </button>
+              <button class="btn danger-soft" disabled={cur} onClick={() => remove(d.id)}>
+                삭제
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function AppTab() {
+  const s = useStore();
+  const [busy, setBusy] = useState(false);
+  const check = async () => {
+    setBusy(true);
+    const r = await checkForUpdate();
+    setBusy(false);
+    toast(r === 'update' ? '새 버전이 있습니다. "새 버전 적용"을 눌러 주세요' : r === 'latest' ? '최신 버전입니다' : '확인하지 못했습니다. 인터넷 연결을 확인해 주세요', {
+      tone: r === 'offline' ? 'warn' : undefined,
+    });
+  };
+  const p = s.pwa;
+  return (
+    <div class="ad-app">
+      <div class="ad-info">
+        <div>
+          <span>앱 버전</span>
+          <b data-role="version">
+            {APP_VERSION} <small>({BUILD_ID})</small>
+          </b>
+        </div>
+        <div>
+          <span>오프라인 사용</span>
+          <b class={p.offlineReady ? 'ok' : 'warn'} data-role="offline-state">
+            {!p.supported ? '이 브라우저는 지원하지 않습니다' : p.offlineReady ? '오프라인 사용 준비 완료' : '준비 중 · 인터넷에 연결한 채로 잠시 기다려 주세요'}
+          </b>
+        </div>
+        <div>
+          <span>데이터 영구 보관</span>
+          <b>{p.persisted === null ? '확인할 수 없음' : p.persisted ? '허용됨' : '허용되지 않음 · 홈 화면에 설치하면 안전합니다'}</b>
+        </div>
+        <div>
+          <span>새 버전</span>
+          <b>{p.updateReady ? '새 버전이 준비됐습니다' : '적용할 새 버전 없음'}</b>
+        </div>
+      </div>
+      <div class="ad-row">
+        {p.updateReady ? (
+          <button class="btn primary" onClick={applyUpdate} data-role="apply-update">
+            새 버전 적용
+          </button>
+        ) : (
+          <button class="btn" onClick={check} disabled={busy || !p.supported}>
+            {busy ? '확인 중' : '새 버전 확인 (인터넷 필요)'}
+          </button>
+        )}
+        <span class="ed-note">새 버전은 자동으로 바뀌지 않습니다. 경기 중에는 누르지 말고, 끝난 뒤에 적용해 주세요. 입력한 데이터는 그대로 남습니다.</span>
+      </div>
+    </div>
+  );
+}
+
+export function Admin({ onClose, initial = 'roster' }: { onClose: () => void; initial?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initial);
+  return (
+    <Overlay>
+      <div class="dlg ad" role="dialog" aria-label="관리">
+        <div class="dlg-head">
+          <div class="dlg-title">관리</div>
+          <div class="seg">
+            <button class={tab === 'roster' ? 'on' : ''} onClick={() => setTab('roster')} data-tab="roster">
+              명단
+            </button>
+            <button class={tab === 'days' ? 'on' : ''} onClick={() => setTab('days')} data-tab="days">
+              경기
+            </button>
+            <button class={tab === 'app' ? 'on' : ''} onClick={() => setTab('app')} data-tab="app">
+              앱 정보
+            </button>
+          </div>
+          <span class="sp" />
+          <button class="btn" onClick={onClose}>
+            닫기
+          </button>
+        </div>
+        <div class="ad-body">
+          {tab === 'roster' && <RosterTab />}
+          {tab === 'days' && <DaysTab onClose={onClose} />}
+          {tab === 'app' && <AppTab />}
+        </div>
+      </div>
+    </Overlay>
+  );
+}

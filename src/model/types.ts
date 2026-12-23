@@ -16,6 +16,7 @@ export interface Attendee {
 }
 
 export type FormationId = '4-4-2' | '4-3-3' | '4-2-3-1' | '3-5-2' | '3-4-3';
+export type Formation = FormationId | ''; // ''이면 포메이션 미지정(말은 가운데에 모아 둔다)
 
 export interface Pos {
   x: number; // 0~100, 왼쪽→오른쪽
@@ -34,7 +35,7 @@ export interface Goal {
 }
 
 export interface Match {
-  field: string[]; // 필드 출전 attendee id (표시는 출석 순번순)
+  field: string[]; // 필드 출전 attendee id. 배열 순서 = 선택(터치)한 순서 = 원 안의 번호
   gk: string; // attendee id | NONE
   gkManual: boolean; // 운영진이 직접 지정한 GK인지
   pins: Record<string, 'in' | 'out'>; // 직접 바꾼 칸(재분배 때 유지)
@@ -43,14 +44,16 @@ export interface Match {
   opp: number;
   goals: Goal[]; // 길이는 항상 gt와 같다
   confirmed: boolean;
-  formation: FormationId;
+  formation: Formation;
   pos: Record<string, Pos>; // 그라운드 위 말 위치
 }
 
 export interface MatchDay {
-  id: string; // 고유번호
-  rev: number; // 수정 차수(결과 파일을 저장할 때마다 내용이 바뀌었으면 +1)
+  id: string; // 고유번호(경기일마다 자동 생성, 바뀌지 않음)
+  rev: number; // 수정 차수. 저장한 뒤 내용을 고쳐 다시 저장하면 +1
   savedRev: number; // 마지막으로 저장한 차수. 0이면 결과 파일 미저장
+  savedHash: string; // 마지막으로 저장한 내용의 지문(다시 저장할 때 내용이 바뀌었는지 판단)
+  createdAt: number;
   date: string; // YYYY-MM-DD
   time: string; // "06:00~09:00"
   venue: string;
@@ -64,3 +67,14 @@ export interface MatchDay {
 
 export const MAX_ATTENDEES = 30;
 export const MAX_MATCHES = 6;
+
+export interface Roster {
+  members: string[]; // 회원
+  regulars: string[]; // 자주 오는 용병
+  opponents: string[]; // 상대 팀
+  venues: string[]; // 경기장
+}
+
+export const DEFAULT_VENUE = '수원월드컵 인조1';
+export const DEFAULT_TIME = '06:00~09:00';
+export const GUEST_NAMES = Array.from({ length: 10 }, (_, i) => `용병${i + 1}`);
