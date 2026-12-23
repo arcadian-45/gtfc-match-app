@@ -26,6 +26,10 @@
   --pitch-line: rgba(255, 255, 255, 0.9);
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.04);
   --r: 12px;
+  --cn-bg: #333d4b; /* 표의 순번 원 */
+  --lane-gap: 2px; /* 경기 띠 사이 틈의 절반 */
+  --lane-r: 14px; /* 경기 띠 모서리 */
+  --lane-lock: #f6f7f9; /* 확정한 경기 띠 */
   /* 기기가 가리는 가장자리(아이패드의 상태 표시줄, 아래쪽 홈 막대). 화면 전체를 쓰는 창은 모두 이만큼 안쪽에 그린다 */
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -574,7 +578,7 @@ button {
 }
 .lt-head {
   flex: none;
-  border-bottom: 1px solid var(--line-strong);
+  padding-top: 4px;
 }
 .lt-head .lab {
   grid-column: 1 / span 2;
@@ -595,63 +599,113 @@ button {
   font-weight: 800;
   letter-spacing: -0.03em;
 }
+/*
+ * 경기 칸은 줄로 나누지 않고 경기마다 모서리가 둥근 띠로 구분한다.
+ * 띠는 칸 배경을 양옆 2px씩 안쪽으로 잘라(--lane-gap, background-clip) 만들고, 머리칸 위와 마지막 줄 아래를 둥글린다.
+ * 배경색은 background-color로만 준다(background로 쓰면 잘라 낸 설정이 지워져 띠가 붙는다).
+ */
 .hc {
-  border-left: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
   width: 100%;
+  padding: 0 var(--lane-gap);
+  background-clip: content-box;
 }
 .hc.mno {
   height: 28px;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 750;
-  gap: 5px;
-  border-bottom: 1px solid var(--line);
+  border-radius: var(--lane-r) var(--lane-r) 0 0;
+  container-type: inline-size; /* 칸이 좁으면(6경기) 아래에서 글자와 여백을 조금 줄인다 */
+}
+/* 경기 이름표와 상태 표시(확정, 9명, GK 없음) 묶음 */
+.hc.mno .mpill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.hc.mno .tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  word-spacing: -1px;
+}
+/* 선택한 경기는 묶음 전체가 파란 알약 모양이고, 상태 표시는 그 안에 글자로만 쓴다(6경기일 때도 칸 안에 들어가게) */
+.hc.mno.sel .mpill {
+  padding: 0 8px;
+  background: var(--blue);
+  color: #fff;
+}
+.hc.mno.sel .tag {
+  padding: 0;
+  background: none;
+  color: #fff;
+  opacity: 0.9;
+}
+.hc.mno.sel .tag.warn {
+  color: #ffd9d9;
+  opacity: 1;
+}
+@container (max-width: 86px) {
+  .hc.mno .mpill {
+    font-size: 13px;
+    gap: 2px;
+  }
+  .hc.mno .tag {
+    font-size: 9.5px;
+    padding: 1px 4px;
+  }
+  .hc.mno.sel .mpill {
+    padding: 0 5px;
+  }
+  .hc.mno.sel .tag {
+    padding: 0;
+  }
 }
 .hc.score {
-  height: 32px;
+  height: 30px;
   font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.01em;
-  border-bottom: 1px solid var(--line);
 }
 .hc.score.blank {
   color: var(--mute);
   font-weight: 700;
 }
 .hc.refs {
-  height: 28px;
+  /* 심판·GK는 참고용이라 작고 옅게 쓴다 */
+  height: 26px;
   flex-direction: column;
-  font-size: 12px;
-  line-height: 1.12;
-  color: var(--text);
-  font-weight: 600;
-  padding: 0 4px;
+  font-size: 10.5px;
+  line-height: 1.15;
+  color: var(--sub);
+  font-weight: 500;
 }
 .hc.refs span {
   max-width: 100%;
+  padding: 0 3px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .hc.refs em {
   font-style: normal;
-  color: var(--sub);
-  font-weight: 500;
-  margin-right: 3px;
+  color: var(--mute);
+  margin-right: 2px;
 }
 .hc.refs.none {
-  color: var(--mute);
-  font-weight: 500;
+  color: #b6bec9;
 }
 .hc.sel {
-  background: var(--blue-l);
+  background-color: var(--blue-l);
 }
-.hc.mno.sel {
-  background: var(--blue);
-  color: #fff;
+.hc.lk {
+  background-color: var(--lane-lock);
 }
 .hc.last {
   font-size: 12px;
@@ -673,9 +727,6 @@ button {
 .tag.warn {
   background: var(--red-l);
   color: var(--red-t);
-}
-.hc.mno.sel .tag.warn {
-  background: #fff;
 }
 
 .lt-mid {
@@ -742,37 +793,44 @@ button {
   white-space: nowrap;
 }
 .cell {
-  border-left: 1px solid var(--line);
   position: relative;
   height: 100%;
+  padding: 0 var(--lane-gap);
+  background-clip: content-box;
 }
 .cell.sel {
-  background: var(--blue-l);
+  background-color: var(--blue-l);
 }
 .cell.away {
-  background: var(--red-l);
+  background-color: var(--red-l);
   color: var(--red-t);
   font-size: 12px;
   font-weight: 700;
+  border-radius: 8px;
 }
 .cell.locked {
-  background: #f6f7f9;
+  background-color: var(--lane-lock);
 }
 .cell.locked.sel {
-  background: var(--blue-l);
+  background-color: var(--blue-l);
+}
+/* 띠의 아래 끝을 둥글린다 */
+.lt-row:last-child .cell {
+  border-radius: 0 0 var(--lane-r) var(--lane-r);
 }
 .cn {
-  /* 원은 28px까지만 키운다: 좁은 칸에서도 양옆의 득점·도움 표시와 떨어져 보이게 */
-  width: calc(min(var(--rh), 32px) - 4px);
-  height: calc(min(var(--rh), 32px) - 4px);
-  border: 1.5px solid var(--text);
+  /* 원은 26px까지만 키운다: 좁은 칸에서도 양옆의 득점·도움 표시와 떨어져 보이게 */
+  width: calc(min(var(--rh), 30px) - 4px);
+  height: calc(min(var(--rh), 30px) - 4px);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: clamp(13px, calc(var(--rh) * 0.44), 15px);
   font-weight: 700;
-  background: #fff;
+  /* 흰 바탕·옅은 띠 위에서 잘 보이게 진하게 채우고 숫자를 희게 쓴다 */
+  background: var(--cn-bg);
+  color: #fff;
 }
 .gkc {
   font-size: 13px;
@@ -833,10 +891,10 @@ button {
   transform: translateY(-50%);
 }
 .cell .ga.a {
-  left: 2px;
+  left: calc(var(--lane-gap) + 2px);
 }
 .cell .ga.g {
-  right: 2px;
+  right: calc(var(--lane-gap) + 2px);
 }
 /* 한 경기에 2개 이상이면 숫자를 옆에 늘어놓지 않고 그림 위 모서리에 얹는다(옆으로 넓어지면 순번 원에 붙는다) */
 .cell .ga.multi b {
@@ -862,14 +920,13 @@ button {
 .pin {
   position: absolute;
   top: 3px;
-  right: 3px;
+  right: calc(var(--lane-gap) + 3px);
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--blue);
 }
 .c-cnt {
-  border-left: 1px solid var(--line);
   height: 100%;
   gap: 1px;
 }
@@ -1487,8 +1544,7 @@ button:disabled {
   width: 100%;
 }
 .cn.picked {
-  border-color: var(--blue);
-  color: var(--blue);
+  background: var(--blue);
 }
 .hc.sub {
   font-size: 10.5px;
@@ -1502,9 +1558,6 @@ button:disabled {
 }
 .hc:disabled {
   color: inherit;
-}
-.hc.mno.sel:disabled {
-  color: #fff;
 }
 
 /* 크게 보기 · 출석 받기 */

@@ -143,6 +143,8 @@ export function LineupTable(props: Props) {
   const late = day.attendees.filter((a) => a.status.type === 'late').length;
   const early = day.attendees.filter((a) => a.status.type === 'early').length;
 
+  // 머리칸이 속한 경기 띠: 선택한 경기는 옅은 파랑, 확정한 경기는 옅은 회색(아래 줄의 칸과 한 띠로 이어진다)
+  const lane = (mi: number) => (mi === sel ? 'sel' : day.matches[mi].confirmed ? 'lk' : '');
   const sm = day.matches[sel];
   const goals = sm.goals.map((g) => {
     if (g.scorer === NONE) return { unset: true, text: '미지정', assist: '' };
@@ -184,13 +186,16 @@ export function LineupTable(props: Props) {
             const m = day.matches[mi];
             const picked = m.field.length;
             return (
-              <button key={mi} class={`hc mno ${mi === sel ? 'sel' : ''}`} disabled={readonly} onClick={() => setSel(mi)} data-match={mi + 1}>
-                {mi + 1}경기
-                {m.confirmed ? (
-                  <span class="tag ok">확정</span>
-                ) : w.any && (picked > 0 || m.gk) ? (
-                  <span class="tag warn">{picked !== fieldSize(day) ? `${picked}명` : 'GK 없음'}</span>
-                ) : null}
+              <button key={mi} class={`hc mno ${lane(mi)}`} disabled={readonly} onClick={() => setSel(mi)} data-match={mi + 1}>
+                {/* 이름표와 상태 표시를 한 묶음으로 둔다: 선택한 경기는 이 묶음이 파란 알약 모양이 된다 */}
+                <span class="mpill">
+                  <span class="mlab">{mi + 1}경기</span>
+                  {m.confirmed ? (
+                    <span class="tag ok">확정</span>
+                  ) : w.any && (picked > 0 || m.gk) ? (
+                    <span class="tag warn">{picked !== fieldSize(day) ? `${picked}명` : 'GK 없음'}</span>
+                  ) : null}
+                </span>
               </button>
             );
           })}
@@ -204,7 +209,7 @@ export function LineupTable(props: Props) {
             return (
               <button
                 key={mi}
-                class={`hc score ${mi === sel ? 'sel' : ''} ${blank ? 'blank' : ''}`}
+                class={`hc score ${lane(mi)} ${blank ? 'blank' : ''}`}
                 disabled={readonly}
                 onClick={() => props.onScore?.(mi)}
                 data-score={mi + 1}
@@ -227,7 +232,7 @@ export function LineupTable(props: Props) {
             return (
               <button
                 key={mi}
-                class={`hc refs ${mi === sel ? 'sel' : ''} ${none ? 'none' : ''}`}
+                class={`hc refs ${lane(mi)} ${none ? 'none' : ''}`}
                 disabled={readonly}
                 onClick={() => props.onRefs?.(mi)}
                 data-refs={mi + 1}
