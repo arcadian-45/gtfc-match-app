@@ -429,13 +429,13 @@ const ORDER = [];
     const cnt = await page.locator(`.app [data-row="${rows[0]}"] .c-cnt`).innerText();
     return `누적 출전 표시 예: ${cnt.replace(/\s+/g, '')} (4경기까지/전체)`;
   });
-  await check('직접 고른 직후 말은 그라운드 맨 아래에 모여 있고(가운데가 아님), 안 뛰는 선수는 그라운드 밖', async () => {
+  await check('직접 고른 직후 말은 그라운드 맨 위에 붙어 모여 있고(가운데가 아님), 안 뛰는 선수는 그라운드 밖', async () => {
     const d = await day();
     const m = d.matches[3];
     expect(m.formation === '', '포메이션이 미지정이 아님: ' + m.formation);
-    for (const id of m.field) expect(m.pos[id].y >= 60, '아래쪽이 아님: ' + JSON.stringify(m.pos[id]));
-    // 10명을 고른 뒤 3번째를 취소했으므로 맨 아랫줄(GK 양옆)에 3명, 그 윗줄에 5명, 셋째 줄에 1명
-    expect(['92:3', '76:5', '60:1'].every((k) => m.field.filter((id) => m.pos[id].y === Number(k.split(':')[0])).length === Number(k.split(':')[1])), '아래부터 채워지지 않음: ' + m.field.map((id) => m.pos[id].y).join());
+    for (const id of m.field) expect(m.pos[id].y <= 26, '맨 위 두 줄이 아님: ' + JSON.stringify(m.pos[id]));
+    // 10명을 고른 뒤 3번째를 취소했으므로 맨 윗줄에 4명, 그 아랫줄에 5명
+    expect(['7:4', '26:5'].every((k) => m.field.filter((id) => m.pos[id].y === Number(k.split(':')[0])).length === Number(k.split(':')[1])), '위부터 채워지지 않음: ' + m.field.map((id) => m.pos[id].y).join());
     expect(new Set(m.field.map((id) => `${m.pos[id].x},${m.pos[id].y}`)).size === m.field.length, '말이 같은 자리에 겹침');
     expect((await page.locator('.pitch [data-id]').count()) === m.field.length + 1, '그라운드 위 말 수가 다름');
     const pitch = await page.locator('.pitch').boundingBox();
