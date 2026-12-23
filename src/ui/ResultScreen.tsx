@@ -47,7 +47,7 @@ function Block({ d, list, offset }: { d: MatchDay; list: Attendee[]; offset: num
               const st = cellState(a, d.matches[i], i + 1);
               return (
                 <td key={i} class={st}>
-                  {st === 'field' ? d.matches[i].field.indexOf(a.id) + 1 : st === 'gk' ? 'GK' : st === 'late' ? '늦' : st === 'early' ? '조' : ''}
+                  {st === 'field' ? d.matches[i].field.indexOf(a.id) + 1 : st === 'gk' ? 'GK' : st === 'sub' ? '교체' : st === 'late' ? '늦' : st === 'early' ? '조' : ''}
                 </td>
               );
             })}

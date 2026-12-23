@@ -1,12 +1,14 @@
 // 경기일(MatchDay)을 바꾸는 모든 동작. 인자로 받은 day를 직접 고친다(스토어가 복사본을 넘겨준다).
 import { formationSlots, GK_POS, layout } from './formations';
-import { FIELD_SIZE, isAvailable, syncPositions } from './lineup';
+import { fieldSize, isAvailable, subOut, syncPositions } from './lineup';
 import {
+  DEFAULT_TEAM_SIZE,
   DEFAULT_TIME,
   DEFAULT_VENUE,
   MAX_ATTENDEES,
   MAX_MATCHES,
   NONE,
+  TEAM_SIZES,
   type Attendee,
   type Formation,
   type Kind,
@@ -30,6 +32,7 @@ export function emptyMatch(): Match {
     confirmed: false,
     formation: '',
     pos: {},
+    subs: [],
   };
 }
 
@@ -59,6 +62,7 @@ export function newDay(roster: Roster, date = todayIso()): MatchDay {
     venue: roster.venues.includes(DEFAULT_VENUE) ? DEFAULT_VENUE : (roster.venues[0] ?? DEFAULT_VENUE),
     opponent: '',
     matchCount: 5,
+    teamSize: DEFAULT_TEAM_SIZE,
     attendees: [],
     matches: Array.from({ length: MAX_MATCHES }, emptyMatch),
     stale: false,
@@ -101,7 +105,12 @@ export function addAttendee(d: MatchDay, kind: Kind, name: string): Attendee | n
 /** 라인업·심판·기록 어디든 들어가 있는지(삭제 전 확인용). */
 export function isUsed(d: MatchDay, id: string): boolean {
   return d.matches.some(
-    (m) => m.field.includes(id) || m.gk === id || m.refs.includes(id) || m.goals.some((g) => g.scorer === id || g.assist === id),
+    (m) =>
+      m.field.includes(id) ||
+      m.gk === id ||
+      m.refs.includes(id) ||
+      m.subs.some((s) => s.out === id) ||
+      m.goals.some((g) => g.scorer === id || g.assist === id),
   );
 }
 
@@ -113,6 +122,7 @@ function stripFromMatch(m: Match, id: string, withRecords: boolean): void {
   }
   delete m.pins[id];
   delete m.pos[id];
+  m.subs = m.subs.filter((s) => s.out !== id).map((s) => (s.in === id ? { ...s, in: NONE } : s));
   m.refs = m.refs.map((r) => (r === id ? NONE : r)) as Match['refs'];
   if (withRecords) {
     for (const g of m.goals) {
@@ -168,11 +178,11 @@ export function setRealName(d: MatchDay, id: string, realName: string): void {
 
 // ---------- 라인업 ----------
 
-export type ToggleResult = 'added' | 'removed' | 'full' | 'locked' | 'away' | 'gk';
+export type ToggleResult = 'added' | 'removed' | 'full' | 'locked' | 'away' | 'gk' | 'sub';
 
 /**
  * 표의 칸을 눌렀을 때: 대기 → 출전(선택 순서 번호가 1 늘어남), 출전 → 대기(뒤 번호가 당겨짐).
- * 필드는 10명까지만 고를 수 있다. 직접 바꾼 칸은 고정(pin)으로 남아 재분배 때 유지된다.
+ * 필드는 경기 인원에서 GK를 뺀 수(기본 10명)까지만 고를 수 있다. 직접 바꾼 칸은 고정(pin)으로 남아 재분배 때 유지된다.
  */
 export function toggleCell(d: MatchDay, mi: number, id: string): ToggleResult {
   const m = d.matches[mi];
@@ -184,7 +194,8 @@ export function toggleCell(d: MatchDay, mi: number, id: string): ToggleResult {
     removeFromField(m, id);
     return 'removed';
   }
-  if (m.field.length >= FIELD_SIZE) return 'full';
+  if (subOut(m, id)) return 'sub'; // 교체로 나간 선수: 기록을 지울지 화면에서 묻는다
+  if (m.field.length >= fieldSize(d)) return 'full';
   m.field.push(id);
   m.pins[id] = 'in';
   syncPositions(d, mi);
@@ -239,6 +250,7 @@ export function clearPins(d: MatchDay): void {
     m.pins = {};
     if (!m.gkManual) m.gk = '';
     m.field = [];
+    m.subs = [];
     m.pos = m.gk ? { [m.gk]: { ...GK_POS } } : {};
   }
 }
@@ -269,10 +281,14 @@ export function swapOnPitch(d: MatchDay, mi: number, a: string, b: string): void
   }
 }
 
-/** 대기 선수를 출전 선수 위에 놓으면 그 자리와 선택 번호를 물려받아 교체된다. */
-export function substitute(d: MatchDay, mi: number, benchId: string, targetId: string): void {
+/**
+ * 대기 선수를 출전 선수 위에 놓으면 그 자리와 선택 번호를 물려받아 바뀐다.
+ * record가 true면 "경기 중 교체"로 남겨서 나간 선수도 그 경기에 뛴 것으로 센다.
+ */
+export function substitute(d: MatchDay, mi: number, benchId: string, targetId: string, record = false): void {
   const m = d.matches[mi];
-  if (m.confirmed || !m.pos[targetId]) return;
+  if (m.confirmed || !m.pos[targetId] || m.field.includes(benchId) || m.gk === benchId) return;
+  const wasGk = m.gk === targetId;
   const p = m.pos[targetId];
   delete m.pos[targetId];
   if (m.gk === targetId) {
@@ -286,14 +302,31 @@ export function substitute(d: MatchDay, mi: number, benchId: string, targetId: s
   }
   m.refs = m.refs.map((r) => (r === benchId ? NONE : r)) as Match['refs'];
   m.pos[benchId] = p;
+  if (record) m.subs = [...m.subs.filter((s) => s.out !== targetId), { out: targetId, in: benchId, gk: wasGk }];
 }
 
-/** 대기 선수를 그라운드 빈 곳에 놓으면 그 자리로 출전한다(10명까지). */
+/** 방금 바꾼 두 선수를 "경기 중 교체"로 기록한다(inId는 지금 뛰는 선수, outId는 나간 선수). */
+export function recordSub(d: MatchDay, mi: number, outId: string, inId: string): boolean {
+  const m = d.matches[mi];
+  const playing = m.gk === inId || m.field.includes(inId);
+  if (m.confirmed || !playing || m.gk === outId || m.field.includes(outId)) return false;
+  m.subs = [...m.subs.filter((s) => s.out !== outId), { out: outId, in: inId, gk: m.gk === inId }];
+  return true;
+}
+
+/** 교체 기록을 지운다. 나간 선수는 그 경기에 뛰지 않은 것이 된다. */
+export function clearSub(d: MatchDay, mi: number, outId: string): void {
+  const m = d.matches[mi];
+  if (m.confirmed) return;
+  m.subs = m.subs.filter((s) => s.out !== outId);
+}
+
+/** 대기 선수를 그라운드 빈 곳에 놓으면 그 자리로 출전한다(필드 인원까지). */
 export function addToFieldAt(d: MatchDay, mi: number, id: string, p: Pos): ToggleResult {
   const m = d.matches[mi];
   if (m.confirmed) return 'locked';
   if (m.field.includes(id) || m.gk === id) return 'added';
-  if (m.field.length >= FIELD_SIZE) return 'full';
+  if (m.field.length >= fieldSize(d)) return 'full';
   m.field.push(id);
   m.pins[id] = 'in';
   m.pos[id] = { x: clamp(p.x, 4, 96), y: clamp(p.y, 4, 96) };
@@ -385,6 +418,13 @@ export function setConfirmed(d: MatchDay, mi: number, v: boolean): void {
 /** 전체 경기 수를 줄일 때 뒤쪽 경기에 입력한 내용이 있는지. */
 export function hasDataBeyond(d: MatchDay, count: number): boolean {
   return d.matches.slice(count).some((m) => m.field.length > 0 || m.gk || m.gt > 0 || m.opp > 0 || m.confirmed);
+}
+
+/** 경기 인원(GK 포함). 이미 짠 라인업은 건드리지 않고 "다시 분배" 표시만 한다. */
+export function setTeamSize(d: MatchDay, size: number): void {
+  if (!TEAM_SIZES.includes(size) || size === d.teamSize) return;
+  d.teamSize = size;
+  if (d.distributed) d.stale = true;
 }
 
 export function setMatchCount(d: MatchDay, count: number): void {

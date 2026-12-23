@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { setGkAll, setStatus, toggleCell } from '../../src/model/day';
-import { distribute, fixedKeepers, isAvailable } from '../../src/model/lineup';
+import { setGkAll, setStatus, setTeamSize, substitute, toggleCell } from '../../src/model/day';
+import { cellState, distribute, fieldCount, fixedKeepers, gkCount, isAvailable, matchWarning, restingIds } from '../../src/model/lineup';
 import type { MatchDay } from '../../src/model/types';
 import { availCount, fullTimerConsecutiveRests, fullTimers, mixedDay, spread } from './helpers';
 
@@ -117,6 +117,80 @@ describe('자동 분배', () => {
     }
     // GK는 돌아가며 맡는다
     expect(new Set(r.matches.slice(0, r.matchCount).map((m) => m.gk)).size).toBe(r.matchCount);
+  });
+
+  it('경기 인원을 줄이면(10대10, 8대8) 그 인원으로 나누고 출전 수 차이는 1 이내다', () => {
+    for (const size of [10, 9, 8]) {
+      const d = mixedDay(16);
+      for (const a of d.attendees) a.status = { type: 'normal' };
+      setTeamSize(d, size);
+      const r = distribute(d);
+      for (let i = 0; i < r.matchCount; i++) {
+        expect(r.matches[i].field.length).toBe(size - 1);
+        expect(r.matches[i].gk).not.toBe('');
+        expect(matchWarning(r, i).any).toBe(false);
+      }
+      const s = spread(r, fullTimers(r));
+      expect(s.max - s.min).toBeLessThanOrEqual(1);
+      // 그 인원을 넘겨서는 고를 수 없다
+      expect(toggleCell(r, 0, restingIds(r, 0)[0])).toBe('full');
+    }
+  });
+
+  it('경기 인원은 기본 11명이고, 바꾸면 짜 둔 라인업은 그대로 두고 "다시 분배"만 표시한다', () => {
+    const d = distribute(mixedDay(16));
+    expect(d.teamSize).toBe(11);
+    const before = JSON.stringify(d.matches);
+    setTeamSize(d, 10);
+    expect(d.stale).toBe(true);
+    expect(JSON.stringify(d.matches)).toBe(before);
+    expect(matchWarning(d, 0).any).toBe(true); // 10명이 들어가 있어 9명 기준에 맞지 않는다
+    setTeamSize(d, 7); // 목록에 없는 인원은 받지 않는다
+    expect(d.teamSize).toBe(10);
+  });
+
+  it('경기 중 교체: 나간 선수와 들어온 선수 모두 그 경기에 뛴 것으로 센다', () => {
+    const d = distribute(mixedDay(16));
+    const m = d.matches[0];
+    const out = m.field[3];
+    const sub = restingIds(d, 0)[0];
+    const total = (id: string) => fieldCount(d, id);
+    const outBefore = total(out);
+    const subBefore = total(sub);
+    substitute(d, 0, sub, out, true);
+    expect(m.field.length).toBe(10);
+    expect(m.field[3]).toBe(sub); // 자리와 고른 순서를 물려받는다
+    expect(total(out)).toBe(outBefore);
+    expect(total(sub)).toBe(subBefore + 1);
+    expect(cellState(d.attendees.find((a) => a.id === out)!, m, 1)).toBe('sub');
+    expect(restingIds(d, 0)).toContain(out); // 대기 줄에 있어 다시 들어갈 수 있다
+
+    // 기록 없이 바꾸면(경기 전 라인업 변경) 나간 선수는 뛰지 않은 것이 된다
+    const out2 = m.field[5];
+    const sub2 = restingIds(d, 0).find((id) => id !== out)!;
+    const out2Before = total(out2);
+    substitute(d, 0, sub2, out2);
+    expect(total(out2)).toBe(out2Before - 1);
+
+    // GK 교체도 둘 다 GK 출전으로 센다
+    const gk = m.gk;
+    const sub3 = restingIds(d, 0).find((id) => id !== out && id !== out2)!;
+    const gkBefore = gkCount(d, gk);
+    substitute(d, 0, sub3, gk, true);
+    expect(m.gk).toBe(sub3);
+    expect(gkCount(d, gk)).toBe(gkBefore);
+    expect(gkCount(d, sub3)).toBeGreaterThanOrEqual(1);
+
+    // 다시 분배해도 교체한 경기의 두 선수는 그대로다
+    const again = distribute(d);
+    expect(again.matches[0].field).toContain(sub);
+    expect(again.matches[0].field).not.toContain(out);
+    expect(fieldCount(again, out, 0)).toBe(1);
+    // 나간 선수가 다시 들어오면 한 경기로만 센다
+    const back = again.matches[0];
+    substitute(again, 0, out, back.field[0], true);
+    expect(fieldCount(again, out, 0)).toBe(1);
+    expect(back.field.filter((id) => id === out).length).toBe(1);
   });
 
   it('보고용 요약', () => {

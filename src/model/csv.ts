@@ -1,10 +1,10 @@
 // 결과 파일(경기 1일치)과 명단 파일의 CSV 형식. 형식 설명은 CLAUDE.md에 있다.
-import { fieldCount, gkCount } from './lineup';
+import { fieldCount, gkCount, subOut } from './lineup';
 import { findAttendee, totals } from './names';
 import { NONE, NO_ASSIST, OPP, OWN_GOAL, type Attendee, type MatchDay, type Roster, type RosterList } from './types';
 
 export const APP_FORMAT = 'GTFC-RESULT';
-export const FORMAT_VERSION = '1';
+export const FORMAT_VERSION = '2';
 
 function esc(v: string | number): string {
   const s = String(v);
@@ -37,6 +37,7 @@ export function resultBody(d: MatchDay): (string | number)[][] {
   rows.push(['정보', '경기장', d.venue]);
   rows.push(['정보', '상대팀', d.opponent]);
   rows.push(['정보', '경기수', d.matchCount]);
+  rows.push(['정보', '경기인원', d.teamSize]);
   rows.push(['정보', '출석인원', d.attendees.length]);
   rows.push(['합계', t.gt, t.opp]);
   for (let i = 0; i < d.matchCount; i++) {
@@ -57,13 +58,24 @@ export function resultBody(d: MatchDay): (string | number)[][] {
   });
   for (let i = 0; i < d.matchCount; i++) {
     const m = d.matches[i];
+    // 교체 열: 경기 중 교체로 들어온 선수는 "들어옴", 나간 선수는 "나감"(고른 순서는 비운다)
+    const cameIn = (id: string) => (m.subs.some((s) => s.in === id) ? '들어옴' : '');
+    const wentOut = (gk: boolean) => m.subs.filter((s) => s.gk === gk && subOut(m, s.out) === s && findAttendee(d, s.out));
     m.field.forEach((id, k) => {
       const w = who(d, id, '');
-      rows.push(['라인업', i + 1, k + 1, w.no, w.name, '필드']);
+      rows.push(['라인업', i + 1, k + 1, w.no, w.name, '필드', cameIn(id)]);
     });
+    for (const s of wentOut(false)) {
+      const w = who(d, s.out, '');
+      rows.push(['라인업', i + 1, '', w.no, w.name, '필드', '나감']);
+    }
     if (m.gk && findAttendee(d, m.gk)) {
       const w = who(d, m.gk, '');
-      rows.push(['라인업', i + 1, '', w.no, w.name, 'GK']);
+      rows.push(['라인업', i + 1, '', w.no, w.name, 'GK', cameIn(m.gk)]);
+    }
+    for (const s of wentOut(true)) {
+      const w = who(d, s.out, '');
+      rows.push(['라인업', i + 1, '', w.no, w.name, 'GK', '나감']);
     }
   }
   for (let i = 0; i < d.matchCount; i++) {

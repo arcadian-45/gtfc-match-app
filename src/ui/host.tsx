@@ -160,12 +160,13 @@ export interface OptionGroup {
 export interface PickOpts {
   title: string;
   groups: OptionGroup[];
-  value?: string;
+  value?: string | string[]; // 지금 값(여러 묶음이면 묶음마다 하나씩)
   cols?: number;
 }
 
 /** 누르면 항목이 격자로 펼쳐지는 드롭다운. 한 칸 높이 48px 이상. */
 export function pick(o: PickOpts): Promise<string | undefined> {
+  const on = Array.isArray(o.value) ? o.value : [o.value];
   const total = o.groups.reduce((n, g) => n + g.options.length, 0);
   const cols = o.cols ?? (total <= 4 ? Math.max(2, total) : total <= 12 ? 4 : 6);
   // 항목이 많아도 한 화면에 들어오도록 칸 높이를 줄인다(최소 48px)
@@ -193,7 +194,7 @@ export function pick(o: PickOpts): Promise<string | undefined> {
                     {g.options.map((op) => (
                       <button
                         key={op.value}
-                        class={`gs-opt ${op.value === o.value ? 'on' : ''} ${op.tone ?? ''}`}
+                        class={`gs-opt ${on.includes(op.value) ? 'on' : ''} ${op.tone ?? ''}`}
                         disabled={op.disabled}
                         onClick={() => close(op.value)}
                       >

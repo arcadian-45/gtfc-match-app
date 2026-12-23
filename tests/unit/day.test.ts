@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   addAttendee,
   addToFieldAt,
+  clearSub,
   moveAttendee,
   newDay,
+  recordSub,
   removeAttendee,
   sendToBench,
   setConfirmed,
@@ -17,7 +19,7 @@ import {
   wouldDropGoals,
 } from '../../src/model/day';
 import { DEMO_ROSTER } from '../../src/model/demo';
-import { distribute } from '../../src/model/lineup';
+import { distribute, fieldCount, restingIds } from '../../src/model/lineup';
 import { totals } from '../../src/model/names';
 import { GUEST_NAMES, MAX_ATTENDEES, NONE, NO_ASSIST, OWN_GOAL, type MatchDay } from '../../src/model/types';
 import { mixedDay } from './helpers';
@@ -219,6 +221,38 @@ describe('그라운드', () => {
     swapOnPitch(d, 1, b, gk);
     expect(d.matches[1].gk).toBe(b);
     expect(d.matches[1].field.includes(gk)).toBe(true);
+    invariant(d);
+  });
+
+  it('교체 기록: 나중에 기록하거나 지울 수 있고, 확정하면 잠기며, 선수를 삭제해도 어긋나지 않는다', () => {
+    const d = distribute(mixedDay(16));
+    const m = d.matches[1];
+    const out = m.field[2];
+    const sub = restingIds(d, 1)[0];
+    substitute(d, 1, sub, out); // 먼저 그냥 바꾸고
+    expect(fieldCount(d, out, 1) - fieldCount(d, out, 0)).toBe(0);
+    expect(recordSub(d, 1, out, sub)).toBe(true); // "경기 중 교체로 기록"
+    expect(m.subs).toEqual([{ out, in: sub, gk: false }]);
+    expect(fieldCount(d, out, 1) - fieldCount(d, out, 0)).toBe(1);
+    expect(toggleCell(d, 1, out)).toBe('sub'); // 표에서 누르면 바로 바뀌지 않고 화면에서 묻는다
+    expect(recordSub(d, 1, sub, out)).toBe(false); // 뛰고 있는 선수를 나간 선수로 적을 수 없다
+    invariant(d);
+
+    clearSub(d, 1, out);
+    expect(m.subs).toEqual([]);
+    expect(fieldCount(d, out, 1) - fieldCount(d, out, 0)).toBe(0);
+
+    recordSub(d, 1, out, sub);
+    setConfirmed(d, 1, true);
+    clearSub(d, 1, out);
+    expect(m.subs.length).toBe(1); // 확정된 경기는 그대로
+    setConfirmed(d, 1, false);
+
+    removeAttendee(d, sub); // 들어온 선수를 지워도 나간 선수의 출전은 남는다
+    expect(m.subs).toEqual([{ out, in: NONE, gk: false }]);
+    expect(fieldCount(d, out, 1) - fieldCount(d, out, 0)).toBe(1);
+    removeAttendee(d, out);
+    expect(m.subs).toEqual([]);
     invariant(d);
   });
 

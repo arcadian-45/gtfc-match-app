@@ -1,8 +1,27 @@
 // 라인업 계산: 출전 가능 여부, 칸 상태, 자동 분배, 그라운드 말 위치 맞추기.
 import { freeSlot, GK_POS } from './formations';
-import type { Attendee, Match, MatchDay, Pos } from './types';
+import { DEFAULT_TEAM_SIZE, type Attendee, type Match, type MatchDay, type Pos, type Sub } from './types';
 
-export const FIELD_SIZE = 10;
+/** 한 경기의 필드 인원. 경기 인원(기본 11)에서 GK 1명을 뺀 수. */
+export function fieldSize(day: MatchDay): number {
+  return (day.teamSize ?? DEFAULT_TEAM_SIZE) - 1;
+}
+
+/** 경기 중 교체로 나가서 지금은 뛰지 않는 선수면 그 교체 기록을 돌려준다. */
+export function subOut(m: Match, id: string): Sub | undefined {
+  if (m.gk === id || m.field.includes(id)) return undefined;
+  return m.subs.find((s) => s.out === id);
+}
+
+/** 그 경기에 필드로 뛰었는지(교체로 나간 선수 포함). */
+export function playedField(m: Match, id: string): boolean {
+  return m.field.includes(id) || m.subs.some((s) => s.out === id && !s.gk);
+}
+
+/** 그 경기에 GK로 뛰었는지(교체로 나간 GK 포함). */
+export function playedGk(m: Match, id: string): boolean {
+  return m.gk === id || m.subs.some((s) => s.out === id && s.gk);
+}
 
 /** m: 1부터 시작하는 경기 번호 */
 export function isAvailable(a: Attendee, m: number): boolean {
@@ -11,16 +30,17 @@ export function isAvailable(a: Attendee, m: number): boolean {
   return true;
 }
 
-export type CellState = 'field' | 'gk' | 'rest' | 'late' | 'early';
+export type CellState = 'field' | 'gk' | 'sub' | 'rest' | 'late' | 'early';
 
 export function cellState(a: Attendee, match: Match, m: number): CellState {
   if (!isAvailable(a, m)) return a.status.type === 'late' ? 'late' : 'early';
   if (match.gk === a.id) return 'gk';
   if (match.field.includes(a.id)) return 'field';
+  if (subOut(match, a.id)) return 'sub';
   return 'rest';
 }
 
-/** 그 경기에 올 수 있지만 뛰지 않는 사람(출석 순번순). */
+/** 그 경기에 올 수 있지만 지금 뛰고 있지 않은 사람(출석 순번순). 교체로 나간 선수도 들어 있다. */
 export function restingIds(day: MatchDay, mi: number): string[] {
   const match = day.matches[mi];
   return day.attendees
@@ -28,16 +48,16 @@ export function restingIds(day: MatchDay, mi: number): string[] {
     .map((a) => a.id);
 }
 
-/** 필드 출전 경기 수. upto를 주면 1경기부터 그 경기(0부터 세는 번호)까지만 센다. */
+/** 필드 출전 경기 수(교체로 나간 경기 포함). upto를 주면 1경기부터 그 경기(0부터 세는 번호)까지만 센다. */
 export function fieldCount(day: MatchDay, id: string, upto = day.matchCount - 1): number {
   let n = 0;
-  for (let i = 0; i <= upto && i < day.matchCount; i++) if (day.matches[i].field.includes(id)) n++;
+  for (let i = 0; i <= upto && i < day.matchCount; i++) if (playedField(day.matches[i], id)) n++;
   return n;
 }
 
 export function gkCount(day: MatchDay, id: string): number {
   let n = 0;
-  for (let i = 0; i < day.matchCount; i++) if (day.matches[i].gk === id) n++;
+  for (let i = 0; i < day.matchCount; i++) if (playedGk(day.matches[i], id)) n++;
   return n;
 }
 
@@ -51,7 +71,7 @@ export function matchWarning(day: MatchDay, mi: number): MatchWarning {
   const match = day.matches[mi];
   const field = match.field.length;
   const noGk = !match.gk;
-  return { field, noGk, any: day.attendees.length > 0 && (field !== FIELD_SIZE || noGk) };
+  return { field, noGk, any: day.attendees.length > 0 && (field !== fieldSize(day) || noGk) };
 }
 
 /** 한 명이 전 경기 GK로 직접 지정돼 있으면 필드 분배에서 뺀다. */
@@ -70,13 +90,14 @@ export function fixedKeepers(day: MatchDay): Set<string> {
 /**
  * 자동 분배. 확정된 경기는 건드리지 않고, 직접 고른 칸(pins)과 직접 지정한 GK는 유지한다.
  * 규칙 우선순위: 필드 출전 수 균등(끝까지 뛰는 선수끼리 1경기 이내) > 2경기 연속 대기 회피 > 출석 순번.
- * 인원이 모자라 GK까지 11명이 안 되는 경기는 GK 1명을 먼저 세우고 나머지를 필드에 넣는다.
+ * 인원이 모자라 GK까지 경기 인원(기본 11명)이 안 되는 경기는 GK 1명을 먼저 세우고 나머지를 필드에 넣는다.
  */
 export function distribute(day: MatchDay): MatchDay {
   const N = day.matchCount;
+  const FIELD = fieldSize(day);
   const people = day.attendees;
   const order = new Map(people.map((a, i) => [a.id, i]));
-  const matches = day.matches.map((m) => ({ ...m, field: [...m.field], pins: { ...m.pins }, pos: { ...m.pos } }));
+  const matches = day.matches.map((m) => ({ ...m, field: [...m.field], pins: { ...m.pins }, pos: { ...m.pos }, subs: [...m.subs] }));
   const next: MatchDay = { ...day, matches, stale: false, distributed: true };
   const keepers = fixedKeepers(next);
 
@@ -86,7 +107,7 @@ export function distribute(day: MatchDay): MatchDay {
   for (let m = 1; m <= N; m++) {
     const c = people.filter((a) => isAvailable(a, m) && !keepers.has(a.id)).length;
     availTotal += c;
-    slotsTotal += Math.min(FIELD_SIZE, c);
+    slotsTotal += Math.min(FIELD, c);
   }
   const rate = availTotal ? slotsTotal / availTotal : 1;
 
@@ -110,12 +131,12 @@ export function distribute(day: MatchDay): MatchDay {
 
       const cands = avail.filter((id) => id !== match.gk && !keepers.has(id) && match.pins[id] !== 'out');
       // 직접 고른 선수는 고른 순서 그대로 앞에 둔다
-      const forced = match.field.filter((id) => cands.includes(id) && match.pins[id] === 'in').slice(0, FIELD_SIZE);
+      const forced = match.field.filter((id) => cands.includes(id) && match.pins[id] === 'in').slice(0, FIELD);
       const free = cands.filter((id) => !forced.includes(id));
       const key = (id: string) => played.get(id)! - availSoFar.get(id)! * rate;
       free.sort((a, b) => key(a) - key(b) || Number(restedLast.get(b)) - Number(restedLast.get(a)) || byOrder(a, b));
 
-      let slots = FIELD_SIZE - forced.length;
+      let slots = FIELD - forced.length;
       const pinnedOut = avail.some((id) => match.pins[id] === 'out' && id !== match.gk);
       if (!match.gk && !pinnedOut && free.length > 0 && free.length <= slots && forced.length + free.length > 1) {
         // 인원 부족: GK 횟수가 가장 적은 사람을 GK로 먼저 세운다
@@ -137,10 +158,11 @@ export function distribute(day: MatchDay): MatchDay {
 
     for (const id of avail) {
       availSoFar.set(id, availSoFar.get(id)! + 1);
-      const inField = match.field.includes(id);
+      const inField = playedField(match, id);
+      const inGoal = playedGk(match, id);
       if (inField) played.set(id, played.get(id)! + 1);
-      if (match.gk === id) gkTimes.set(id, gkTimes.get(id)! + 1);
-      restedLast.set(id, !inField && match.gk !== id);
+      if (inGoal) gkTimes.set(id, gkTimes.get(id)! + 1);
+      restedLast.set(id, !inField && !inGoal);
     }
   }
 
@@ -191,7 +213,7 @@ export function consecutiveRests(day: MatchDay): number {
     let prev = false;
     for (let mi = 0; mi < day.matchCount; mi++) {
       const m = day.matches[mi];
-      const rest = isAvailable(a, mi + 1) && m.gk !== a.id && !m.field.includes(a.id);
+      const rest = isAvailable(a, mi + 1) && !playedGk(m, a.id) && !playedField(m, a.id);
       if (rest && prev) n++;
       prev = rest;
     }
@@ -203,7 +225,7 @@ export function consecutiveRests(day: MatchDay): number {
 function reduceConsecutiveRest(day: MatchDay): void {
   const N = day.matchCount;
   const person = new Map(day.attendees.map((a) => [a.id, a]));
-  const isRest = (m: Match, id: string, mno: number) => isAvailable(person.get(id)!, mno) && m.gk !== id && !m.field.includes(id);
+  const isRest = (m: Match, id: string, mno: number) => isAvailable(person.get(id)!, mno) && !playedGk(m, id) && !playedField(m, id);
   let best = consecutiveRests(day);
   for (let guard = 0; guard < 80 && best > 0; guard++) {
     let improved = false;

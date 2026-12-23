@@ -1,5 +1,6 @@
 // 경기 종료: 빠진 항목을 알려주고 결과 파일 저장·공유·결과 화면으로 안내한다.
 import { nextRev } from '../model/csv';
+import { fieldSize } from '../model/lineup';
 import { NONE, OWN_GOAL, type MatchDay } from '../model/types';
 import { current, useStore } from '../store/store';
 import { canShareFiles, saveResultFlow } from './actions';
@@ -24,7 +25,7 @@ export function checkMissing(d: MatchDay): Missing[] {
     const assists = m.goals.filter((g) => g.scorer !== NONE && g.scorer !== OWN_GOAL && g.assist === NONE).length;
     if (scorers) out.push({ text: `${no}경기: 득점자 미지정 ${scorers}골`, level: 'warn' });
     if (assists) out.push({ text: `${no}경기: 도움 미지정 ${assists}골`, level: 'warn' });
-    if (d.attendees.length > 0 && m.field.length !== 10) out.push({ text: `${no}경기: 필드 ${m.field.length}명`, level: 'info' });
+    if (d.attendees.length > 0 && m.field.length !== fieldSize(d)) out.push({ text: `${no}경기: 필드 ${m.field.length}명`, level: 'info' });
     if (d.attendees.length > 0 && !m.gk) out.push({ text: `${no}경기: GK 없음`, level: 'info' });
   }
   if (open.length) out.unshift({ text: `확정하지 않은 경기: ${open.map((n) => `${n}경기`).join(', ')}`, level: 'warn' });
