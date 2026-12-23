@@ -762,14 +762,15 @@ button {
   background: var(--blue-l);
 }
 .cn {
-  width: calc(min(var(--rh), 40px) - 4px);
-  height: calc(min(var(--rh), 40px) - 4px);
+  /* 원은 28px까지만 키운다: 좁은 칸에서도 양옆의 득점·도움 표시와 떨어져 보이게 */
+  width: calc(min(var(--rh), 32px) - 4px);
+  height: calc(min(var(--rh), 32px) - 4px);
   border: 1.5px solid var(--text);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(13px, calc(var(--rh) * 0.44), 17px);
+  font-size: clamp(13px, calc(var(--rh) * 0.44), 15px);
   font-weight: 700;
   background: #fff;
 }
@@ -790,7 +791,7 @@ button {
   padding: 0 6px;
   background: #fff;
 }
-/* 득점(공 그림)과 도움(A): 이름 옆에는 그날 합계, 경기 칸에는 그 경기 것(왼쪽 A, 오른쪽 공) */
+/* 득점(공 그림)과 도움(축구화 그림): 이름 옆에는 그날 합계, 경기 칸에는 그 경기 것(왼쪽 축구화, 오른쪽 공) */
 .ga {
   display: inline-flex;
   align-items: center;
@@ -803,16 +804,17 @@ button {
   flex: none;
 }
 .ga .ball {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.ga .boot {
+  width: 17px;
+  height: 11px;
   flex: none;
 }
 .ga.a {
   color: var(--blue);
-}
-.ga.a i {
-  font-style: normal;
-  font-size: 12px;
 }
 .ga-tot {
   margin-left: auto;
@@ -821,16 +823,26 @@ button {
   gap: 4px;
   flex: none;
 }
+/* 경기 칸에서는 순번 원과 떨어지게 칸 양끝에 붙이고 조금 작게 그린다 */
 .cell .ga {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
+  font-size: 10px;
+}
+.cell .ga .ball {
+  width: 13px;
+  height: 13px;
+}
+.cell .ga .boot {
+  width: 15px;
+  height: 10px;
 }
 .cell .ga.a {
-  left: 3px;
+  left: 2px;
 }
 .cell .ga.g {
-  right: 3px;
+  right: 2px;
 }
 .pin {
   position: absolute;

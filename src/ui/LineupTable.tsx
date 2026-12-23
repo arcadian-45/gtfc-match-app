@@ -26,18 +26,36 @@ interface Props {
 const MAX_ROW = 42;
 const MIN_ROW = 22;
 
-/** 축구공 그림(득점 표시). 글자 크기에 맞춰 그린다. */
+/** 축구공 그림(득점 표시): 흰 공에 검은 오각형 무늬. 글자 크기에 맞춰 그린다. */
 function Ball() {
   return (
     <svg class="ball" viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="12" r="10.5" fill="#fff" stroke="currentColor" stroke-width="2.2" />
-      <path d="M12 7.2 16.6 10.5 14.8 15.9H9.2L7.4 10.5Z" fill="currentColor" />
-      <path d="M12 7.2V2M16.6 10.5 21.6 8.9M14.8 15.9 17.9 20.2M9.2 15.9 6.1 20.2M7.4 10.5 2.4 8.9" stroke="currentColor" stroke-width="1.8" fill="none" />
+      <circle cx="12" cy="12" r="10.6" fill="#fff" />
+      <path d="M12 7.7L16.1 10.7L14.5 15.5L9.5 15.5L7.9 10.7ZM12 4.9L8.2 2.1A10.6 10.6 0 0 1 15.8 2.1ZM18.8 9.8L20.2 5.3A10.6 10.6 0 0 1 22.6 12.6ZM16.2 17.7L20.9 17.7A10.6 10.6 0 0 1 14.7 22.2ZM7.8 17.7L9.3 22.2A10.6 10.6 0 0 1 3.1 17.7ZM5.2 9.8L1.4 12.6A10.6 10.6 0 0 1 3.8 5.3Z" fill="#15181d" />
+      <path d="M12 7.7L12 4.9M16.1 10.7L18.8 9.8M14.5 15.5L16.2 17.7M9.5 15.5L7.8 17.7M7.9 10.7L5.2 9.8" stroke="#15181d" stroke-width="1.1" fill="none" />
+      <circle cx="12" cy="12" r="10.6" fill="none" stroke="#15181d" stroke-width="1.5" />
     </svg>
   );
 }
 
-/** 득점(공 그림)과 도움(A). always면 1개여도 숫자를 쓰고, 아니면 2개부터 쓴다. */
+/** 축구화 그림(도움 표시): 옆에서 본 스터드 달린 축구화. 색은 글자색(파랑)을 따른다. */
+function Boot() {
+  return (
+    <svg class="boot" viewBox="1.5 5.6 23.5 15.4" aria-hidden="true">
+      <path
+        d="M2.5 8.4c0-.8.6-1.4 1.4-1.4h3.1c.7 0 1.3.3 1.7.9l1.8 2.4c.7.9 1.7 1.5 2.8 1.7l6.9 1.2c2.3.4 3.8 1.6 3.8 3.2 0 .5-.5.8-1 .8H3.5c-.6 0-1-.4-1-1z"
+        fill="currentColor"
+      />
+      <path
+        d="M4.3 17.8h2.7v2c0 .5-.4.9-.9.9h-.9c-.5 0-.9-.4-.9-.9zM9.7 17.8h2.7v2c0 .5-.4.9-.9.9h-.9c-.5 0-.9-.4-.9-.9zM15.1 17.8h2.7v2c0 .5-.4.9-.9.9h-.9c-.5 0-.9-.4-.9-.9zM20.2 17.8h2.7v2c0 .5-.4.9-.9.9h-.9c-.5 0-.9-.4-.9-.9z"
+        fill="currentColor"
+      />
+      <path d="M2.9 14.9h20.9M9.9 9.4 7.9 10.7M11.5 11.2 9.6 12.5M14 12.3l-1.5 1.5" stroke="#fff" stroke-width="1.1" stroke-linecap="round" fill="none" />
+    </svg>
+  );
+}
+
+/** 득점(공 그림)과 도움(축구화 그림). always면 1개여도 숫자를 쓰고, 아니면 2개부터 쓴다. */
 function GoalMark({ n, always }: { n: number; always?: boolean }) {
   if (n <= 0) return null;
   return (
@@ -51,7 +69,7 @@ function AssistMark({ n, always }: { n: number; always?: boolean }) {
   if (n <= 0) return null;
   return (
     <span class="ga a" data-a={n}>
-      <i>A</i>
+      <Boot />
       {(always || n > 1) && n}
     </span>
   );
@@ -63,8 +81,8 @@ function NameCell({ a, g, as, onClick }: { a: Attendee; g: number; as: number; o
   return (
     <button class="c-name" onClick={onClick} disabled={!onClick}>
       <span class="nm">{guestNamed ? a.realName : a.name}</span>
-      {/* 득점·도움 표시가 붙으면 자리가 좁으므로 구분을 줄여 쓴다(이름이 잘리지 않게) */}
-      {a.kind === 'regular' && <span class="kind">{marked ? '용' : '용병'}</span>}
+      {/* 득점·도움 표시가 붙으면 자리가 좁으므로 구분을 줄여 쓰고, 둘 다 붙으면 뺀다(이름이 잘리지 않게) */}
+      {a.kind === 'regular' && !(g > 0 && as > 0) && <span class="kind">{marked ? '용' : '용병'}</span>}
       {guestNamed && <span class="kind gn">{a.name}</span>}
       {marked && (
         <span class="ga-tot">
@@ -254,7 +272,7 @@ export function LineupTable(props: Props) {
                   const st = cellState(a, m, mi + 1);
                   const away = st === 'late' || st === 'early';
                   const cls = `cell ${mi === sel ? 'sel' : ''} ${away ? 'away' : ''} ${m.confirmed ? 'locked' : ''}`;
-                  // 그 경기의 득점(오른쪽 공 그림)과 도움(왼쪽 A)
+                  // 그 경기의 득점(오른쪽 공 그림)과 도움(왼쪽 축구화 그림)
                   const mg = ga.g || ga.a ? goalStats(day, a.id, mi) : ga;
                   return (
                     <button key={mi} class={cls} disabled={readonly} onClick={() => tapCell(mi, a.id)} data-cell={`${i + 1}-${mi + 1}`}>
