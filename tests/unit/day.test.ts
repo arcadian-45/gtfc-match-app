@@ -20,7 +20,7 @@ import {
 } from '../../src/model/day';
 import { DEMO_ROSTER } from '../../src/model/demo';
 import { distribute, fieldCount, restingIds } from '../../src/model/lineup';
-import { totals } from '../../src/model/names';
+import { goalStats, totals } from '../../src/model/names';
 import { GUEST_NAMES, MAX_ATTENDEES, NONE, NO_ASSIST, OWN_GOAL, type MatchDay } from '../../src/model/types';
 import { mixedDay } from './helpers';
 
@@ -102,6 +102,28 @@ describe('라인업 선택(터치 순서 번호)', () => {
     expect(toggleCell(d, 1, d.matches[1].gk)).toBe('gk');
     d.matches[0].confirmed = false;
     expect(JSON.stringify(d.matches)).toBe(before);
+  });
+});
+
+describe('득점·도움 수', () => {
+  it('선수별로 경기일 전체와 경기별 득점·도움을 센다(자책골·미지정·없음은 세지 않는다)', () => {
+    const d = distribute(mixedDay(16));
+    const [p, q] = d.matches[0].field;
+    setScore(d, 0, 'gt', 3);
+    setGoal(d, 0, 0, { scorer: p, assist: q });
+    setGoal(d, 0, 1, { scorer: p, assist: NO_ASSIST });
+    setGoal(d, 0, 2, { scorer: OWN_GOAL });
+    setScore(d, 2, 'gt', 2);
+    setGoal(d, 2, 0, { scorer: q, assist: p });
+    expect(goalStats(d, p)).toEqual({ g: 2, a: 1 });
+    expect(goalStats(d, q)).toEqual({ g: 1, a: 1 });
+    expect(goalStats(d, p, 0)).toEqual({ g: 2, a: 0 });
+    expect(goalStats(d, p, 2)).toEqual({ g: 0, a: 1 });
+    expect(goalStats(d, p, 1)).toEqual({ g: 0, a: 0 });
+    expect(goalStats(d, d.matches[0].field[5])).toEqual({ g: 0, a: 0 });
+    // 경기 수를 줄여 안 쓰는 경기의 기록은 세지 않는다
+    setMatchCount(d, 2);
+    expect(goalStats(d, q)).toEqual({ g: 0, a: 1 });
   });
 });
 

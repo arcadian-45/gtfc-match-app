@@ -1,7 +1,7 @@
 // 오른쪽: 출석·라인업 표. 같은 표를 메인 화면, "크게 보기", "출석 받기"에서 함께 쓴다.
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { cellState, fieldCount, fieldSize, matchWarning } from '../model/lineup';
-import { nameOf } from '../model/names';
+import { goalStats, nameOf } from '../model/names';
 import { MAX_ATTENDEES, NONE, NO_ASSIST, OWN_GOAL, type Attendee, type MatchDay } from '../model/types';
 import { setSel } from '../store/store';
 import { autoDistributeFlow, tapCell } from './actions';
@@ -26,13 +26,52 @@ interface Props {
 const MAX_ROW = 42;
 const MIN_ROW = 22;
 
-function NameCell({ a, onClick }: { a: Attendee; onClick?: () => void }) {
+/** 축구공 그림(득점 표시). 글자 크기에 맞춰 그린다. */
+function Ball() {
+  return (
+    <svg class="ball" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="10.5" fill="#fff" stroke="currentColor" stroke-width="2.2" />
+      <path d="M12 7.2 16.6 10.5 14.8 15.9H9.2L7.4 10.5Z" fill="currentColor" />
+      <path d="M12 7.2V2M16.6 10.5 21.6 8.9M14.8 15.9 17.9 20.2M9.2 15.9 6.1 20.2M7.4 10.5 2.4 8.9" stroke="currentColor" stroke-width="1.8" fill="none" />
+    </svg>
+  );
+}
+
+/** 득점(공 그림)과 도움(A). always면 1개여도 숫자를 쓰고, 아니면 2개부터 쓴다. */
+function GoalMark({ n, always }: { n: number; always?: boolean }) {
+  if (n <= 0) return null;
+  return (
+    <span class="ga g" data-g={n}>
+      <Ball />
+      {(always || n > 1) && n}
+    </span>
+  );
+}
+function AssistMark({ n, always }: { n: number; always?: boolean }) {
+  if (n <= 0) return null;
+  return (
+    <span class="ga a" data-a={n}>
+      <i>A</i>
+      {(always || n > 1) && n}
+    </span>
+  );
+}
+
+function NameCell({ a, g, as, onClick }: { a: Attendee; g: number; as: number; onClick?: () => void }) {
   const guestNamed = a.kind === 'guest' && a.realName;
+  const marked = g > 0 || as > 0;
   return (
     <button class="c-name" onClick={onClick} disabled={!onClick}>
       <span class="nm">{guestNamed ? a.realName : a.name}</span>
-      {a.kind === 'regular' && <span class="kind">용병</span>}
-      {guestNamed && <span class="kind">{a.name}</span>}
+      {/* 득점·도움 표시가 붙으면 자리가 좁으므로 구분을 줄여 쓴다(이름이 잘리지 않게) */}
+      {a.kind === 'regular' && <span class="kind">{marked ? '용' : '용병'}</span>}
+      {guestNamed && <span class="kind gn">{a.name}</span>}
+      {marked && (
+        <span class="ga-tot">
+          <GoalMark n={g} always />
+          <AssistMark n={as} always />
+        </span>
+      )}
     </button>
   );
 }
@@ -205,15 +244,18 @@ export function LineupTable(props: Props) {
           {day.attendees.map((a, i) => {
             const upto = fieldCount(day, a.id, sel);
             const total = fieldCount(day, a.id);
+            const ga = goalStats(day, a.id);
             return (
               <div key={a.id} class="lt-grid lt-row" data-row={i + 1}>
                 <div class="c-no">{i + 1}</div>
-                <NameCell a={a} onClick={readonly ? undefined : () => props.onName?.(a.id)} />
+                <NameCell a={a} g={ga.g} as={ga.a} onClick={readonly ? undefined : () => props.onName?.(a.id)} />
                 {cols.map((mi) => {
                   const m = day.matches[mi];
                   const st = cellState(a, m, mi + 1);
                   const away = st === 'late' || st === 'early';
                   const cls = `cell ${mi === sel ? 'sel' : ''} ${away ? 'away' : ''} ${m.confirmed ? 'locked' : ''}`;
+                  // 그 경기의 득점(오른쪽 공 그림)과 도움(왼쪽 A)
+                  const mg = ga.g || ga.a ? goalStats(day, a.id, mi) : ga;
                   return (
                     <button key={mi} class={cls} disabled={readonly} onClick={() => tapCell(mi, a.id)} data-cell={`${i + 1}-${mi + 1}`}>
                       {st === 'field' && <span class={`cn ${m.pins[a.id] === 'in' ? 'picked' : ''}`}>{m.field.indexOf(a.id) + 1}</span>}
@@ -222,6 +264,8 @@ export function LineupTable(props: Props) {
                       {st === 'late' && '늦참'}
                       {st === 'early' && '조퇴'}
                       {st === 'rest' && m.pins[a.id] === 'out' && <span class="pin" />}
+                      <AssistMark n={mg.a} />
+                      <GoalMark n={mg.g} />
                     </button>
                   );
                 })}
