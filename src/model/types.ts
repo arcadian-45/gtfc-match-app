@@ -79,6 +79,6 @@ export interface Roster {
 /** 명단 안의 이름 목록 네 가지 */
 export type RosterList = 'members' | 'regulars' | 'opponents' | 'venues';
 
-export const DEFAULT_VENUE = '수원월드컵 인조1';
+export const DEFAULT_VENUE = '수원월드컵보조 인조1';
 export const DEFAULT_TIME = '06:00~09:00';
 export const GUEST_NAMES = Array.from({ length: 10 }, (_, i) => `용병${i + 1}`);

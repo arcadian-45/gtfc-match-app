@@ -195,7 +195,7 @@ const ROSTER_ROWS = [
   ...Array.from({ length: 40 }, (_, i) => ['회원', `선수${i + 1}`, String(i + 1)]),
   ...Array.from({ length: 6 }, (_, i) => ['용병', `지인${i + 1}`]),
   ['상대팀', '상대팀A'], ['상대팀', '상대팀B'], ['상대팀', '상대팀C'],
-  ['경기장', '수원월드컵 인조1'], ['경기장', '수원월드컵 인조2'],
+  ['경기장', '수원월드컵보조 인조1'], ['경기장', '수원월드컵보조 인조2'],
 ];
 // 출석 순서: 회원·자주 오는 용병·새 용병을 섞는다 (회원 18, 용병 4, 새 용병 8 = 30명)
 const ORDER = [];
@@ -212,6 +212,8 @@ const ORDER = [];
 (async () => {
   if (!fs.existsSync(path.join(BUILT, 'sw.js'))) throw new Error('dist가 없습니다. 먼저 빌드하세요.');
   fs.cpSync(BUILT, DIST, { recursive: true });
+  // 앱에 들어 있는 기본 명단은 검증용으로 비워 두고 시작한다(실제 명단에 기대지 않는다). 아래에서 새 버전과 함께 바꿔 본다.
+  fs.writeFileSync(path.join(DIST, 'roster.csv'), '구분,이름,등번호\r\n');
   const server = await serve();
   const url = `http://127.0.0.1:${server.address().port}${BASE}`;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfc-profile-'));
@@ -300,7 +302,7 @@ const ORDER = [];
     await tap('[data-role="time"]');
     await option('06:00~09:00').tap();
     const d = await day();
-    expect(d.opponent === '상대팀A' && d.time === '06:00~09:00' && d.matchCount === 5 && d.venue === '수원월드컵 인조1', JSON.stringify([d.opponent, d.time, d.matchCount, d.venue]));
+    expect(d.opponent === '상대팀A' && d.time === '06:00~09:00' && d.matchCount === 5 && d.venue === '수원월드컵보조 인조1', JSON.stringify([d.opponent, d.time, d.matchCount, d.venue]));
   });
 
   // ===== 3. 출석 11명 → 상태 지정 → 분배, 이후 14 / 16 / 22 / 30명 =====
@@ -876,6 +878,93 @@ const ORDER = [];
     expect(String(version).endsWith('-next'), '새 버전으로 바뀌지 않음: ' + version);
     expect(JSON.stringify(await readDb()) === before, '적용 뒤 데이터가 달라짐');
     expect((await page.locator('.topbar .btn', { hasText: '새 버전' }).count()) === 0, '적용 뒤에도 새 버전 표시가 남음');
+  });
+
+  // ===== 앱에 들어 있는 기본 명단 =====
+  const publish = (rows, tag) => {
+    fs.writeFileSync(path.join(DIST, 'roster.csv'), [['구분', '이름', '등번호'], ...rows].map((r) => r.join(',')).join('\r\n'));
+    const sw = path.join(DIST, 'sw.js');
+    fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace(/const VERSION = "([^"]+)"/, `const VERSION = "$1-${tag}"`));
+  };
+  const applyUpdate = async () => {
+    await tap('[data-role="admin"]');
+    await tap('.ad [data-tab="app"]');
+    await page.locator('.ad-app .btn', { hasText: '새 버전 확인' }).tap();
+    await page.locator('[data-role="apply-update"]').waitFor({ timeout: 15000 });
+    await page.evaluate(() => void (window.__sameDocument = true));
+    await tap('[data-role="apply-update"]');
+    await page.waitForFunction(() => window.__sameDocument !== true, null, { timeout: 15000 });
+    await page.locator('.app [data-role="admin"]').waitFor();
+    await sleep(600);
+  };
+  const daysOf = (db) => JSON.stringify(Object.keys(db).filter((k) => k.startsWith('day:')).sort().map((k) => db[k]));
+  await check('기본 명단이 든 새 버전: 적용 전에는 그대로, 적용하면 없는 이름만 더해지고 경기 기록은 유지', async () => {
+    const before = await readDb();
+    publish([['회원', '기본선수1', '77'], ['회원', '선수1', '99'], ['용병', '기본지인1', ''], ['상대팀', '기본상대A', ''], ['경기장', '기본구장1', '']], 'r1');
+    await page.reload();
+    await page.locator('.app [data-role="admin"]').waitFor();
+    await sleep(600);
+    expect(JSON.stringify((await readDb()).roster) === JSON.stringify(before.roster), '새 버전을 적용하기 전에 명단이 바뀜');
+    await applyUpdate();
+    const db = await readDb();
+    const r = db.roster;
+    expect(r.members.length === 41 && r.members.includes('기본선수1') && r.numbers['기본선수1'] === '77', `회원 ${r.members.length}명`);
+    expect(r.numbers['선수1'] === '99' && r.numbers['선수7'] === '7', '등번호가 기대와 다름');
+    expect(r.regulars.includes('기본지인1') && r.regulars.includes('지인1') && r.numbers['지인1'] === '10', '용병 목록이 기대와 다름');
+    expect(r.opponents.includes('기본상대A') && r.opponents.includes('상대팀A') && r.venues.includes('기본구장1'), '상대 팀·경기장이 기대와 다름');
+    expect(daysOf(db) === daysOf(before), '경기 기록이 달라짐');
+    return `회원 40 → ${r.members.length}명`;
+  });
+  await check('기본 명단에서 회원을 빼고 넣은 새 버전: 그 차이만 반영, 태블릿에서 넣은 명단은 유지', async () => {
+    const before = await readDb();
+    publish([['회원', '기본선수2', '8'], ['회원', '선수1', '99'], ['상대팀', '기본상대A', '']], 'r2');
+    await applyUpdate();
+    const db = await readDb();
+    const r = db.roster;
+    expect(!r.members.includes('기본선수1') && !('기본선수1' in r.numbers), '빠진 회원이 남아 있음');
+    expect(r.members.includes('기본선수2') && r.numbers['기본선수2'] === '8', '새 회원이 들어오지 않음');
+    expect(!r.regulars.includes('기본지인1') && !r.venues.includes('기본구장1') && r.opponents.includes('기본상대A'), '빠진 용병·경기장이 남아 있음');
+    expect(r.members.length === 41 && r.members.includes('선수40') && r.regulars.includes('지인1') && r.opponents.includes('상대팀A'), '태블릿에서 넣은 명단이 사라짐');
+    expect(daysOf(db) === daysOf(before), '경기 기록이 달라짐');
+    await tap('[data-role="admin"]');
+    await page.locator('.ad-chip[data-name="기본선수2"] i', { hasText: '8' }).waitFor();
+    await shot('21-bundled-roster');
+    await tap('.ad .dlg-head > .btn');
+    return '기본선수1 빠짐 · 기본선수2 들어옴 · 불러온 40명 유지';
+  });
+  await check('새 태블릿: 설치만 하면 기본 명단이 들어 있어 바로 이름을 눌러 출석', async () => {
+    const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfc-profile2-'));
+    const ctx2 = await chromium.launchPersistentContext(fresh, { viewport: { width: 1280, height: 800 }, hasTouch: true, env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
+    const p2 = ctx2.pages()[0] || (await ctx2.newPage());
+    watch(p2);
+    try {
+      await p2.goto(url);
+      await p2.locator('.app [data-role="pick"]').waitFor();
+      await sleep(500);
+      expect((await p2.locator('.dlg', { hasText: '명단이 비어 있습니다' }).count()) === 0, '명단이 비어 있다는 안내가 뜸');
+      await p2.locator('[data-role="pick"]').tap();
+      await p2.locator('.np [data-name="기본선수2"]').tap();
+      await p2.locator('.dlg .btn.primary').tap();
+      await p2.locator('.app [data-row="1"]', { hasText: '기본선수2' }).waitFor();
+      // 그 선수를 1경기에 넣으면 말에 등번호가 보인다
+      await p2.locator('[data-cell="1-1"]').tap();
+      await p2.locator('.app .pitch .tk-no', { hasText: '8' }).waitFor();
+      const r = await p2.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const q = indexedDB.open('gtfc-match-app');
+            q.onsuccess = () => {
+              const g = q.result.transaction('kv').objectStore('kv').get('roster');
+              g.onsuccess = () => resolve(g.result);
+            };
+          }),
+      );
+      expect(JSON.stringify(r.members) === JSON.stringify(['기본선수2', '선수1']) && r.numbers['선수1'] === '99' && r.opponents[0] === '기본상대A', JSON.stringify(r));
+      await p2.screenshot({ path: path.join(OUT, '22-fresh-tablet.png') });
+    } finally {
+      await ctx2.close();
+    }
+    return '안내 없이 바로 출석 · 말에 등번호 8';
   });
 
   await check('실행 중 오류 없음', async () => {

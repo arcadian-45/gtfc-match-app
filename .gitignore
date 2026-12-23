@@ -4,6 +4,8 @@ dist
 .DS_Store
 # 개인정보: 명단/결과 파일, 사진은 저장소에 넣지 않는다
 *.csv
+# 예외: 앱에 넣어 배포하는 기본 명단(사용자가 공개해도 된다고 정한 이름·등번호만)
+!public/roster.csv
 *.xlsx
 *.jpg
 *.jpeg

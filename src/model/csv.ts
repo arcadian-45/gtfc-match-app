@@ -233,6 +233,32 @@ export function mergeRoster(base: Roster, incoming: Roster, mode: 'replace' | 'm
   return out;
 }
 
+/**
+ * 앱에 들어 있는 기본 명단이 바뀌었을 때, 태블릿 명단에 **바뀐 부분만** 반영한다.
+ * - base: 지난번에 반영한 기본 명단 / next: 이번 버전의 기본 명단
+ * - 기본 명단에 새로 생긴 이름은 넣고, 기본 명단에서 빠진 이름은 뺀다.
+ * - 태블릿에서 직접 추가한 이름, 직접 지운 이름, 직접 고친 등번호는 건드리지 않는다
+ *   (그 등번호가 기본 명단에서도 바뀐 경우만 기본 명단 값을 따른다).
+ */
+export function syncRoster(local: Roster, base: Roster, next: Roster): Roster {
+  const out = structuredClone(local);
+  for (const k of ['members', 'regulars', 'opponents', 'venues'] as const) {
+    const removed = base[k].filter((n) => !next[k].includes(n));
+    out[k] = out[k].filter((n) => !removed.includes(n));
+    for (const n of next[k]) if (!base[k].includes(n) && !out[k].includes(n)) out[k].push(n);
+  }
+  for (const n of new Set([...Object.keys(base.numbers), ...Object.keys(next.numbers)])) {
+    const was = base.numbers[n] ?? '';
+    const now = next.numbers[n] ?? '';
+    if (was === now) continue;
+    if (now) out.numbers[n] = now;
+    else delete out.numbers[n];
+  }
+  // 선수 목록에 없는 이름의 등번호는 남기지 않는다
+  for (const n of Object.keys(out.numbers)) if (!out.members.includes(n) && !out.regulars.includes(n)) delete out.numbers[n];
+  return out;
+}
+
 /** 줄바꿈(또는 쉼표)으로 구분해 붙여넣은 이름들을 정리한다. */
 export function splitNames(text: string): string[] {
   const out: string[] = [];
