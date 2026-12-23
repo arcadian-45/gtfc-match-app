@@ -363,7 +363,7 @@ button {
   opacity: 0.28;
 }
 .tok.target .tk-name {
-  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--blue);
+  box-shadow: 0 0 0 4px var(--blue);
 }
 .tok.target .tk-kit {
   transform: scale(1.12);
@@ -382,7 +382,8 @@ button {
   --tk-w: 58px; /* 말 전체 폭 = 이름 타원 폭 */
   --tk-h: calc(var(--tk-kit) + var(--tk-pill) - var(--tk-lap)); /* 말 전체 높이 */
   --tk-name: 16px; /* 이름 글자 크기(한글 3글자까지) */
-  --tk-pill-bg: #141a22;
+  --tk-pill-bg: #fff; /* 이름 타원 바탕 */
+  --tk-pill-ink: #10151c; /* 이름 글자 */
 }
 .tk {
   width: var(--tk-w);
@@ -430,7 +431,7 @@ button {
   margin-top: calc(var(--tk-lap) * -1);
   border-radius: 999px;
   background: var(--tk-pill-bg);
-  color: #fff;
+  color: var(--tk-pill-ink);
   display: flex;
   align-items: center;
   justify-content: center;
