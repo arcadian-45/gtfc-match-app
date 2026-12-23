@@ -31,6 +31,21 @@ export function nameOf(day: MatchDay, id: string, fallback = '미지정'): strin
   return a ? shortName(a) : fallback;
 }
 
+/** 그 선수의 득점 수(g)와 도움 수(a). mi를 주면 그 경기만, 없으면 경기일 전체(쓰는 경기 수까지). */
+export function goalStats(day: MatchDay, id: string, mi?: number): { g: number; a: number } {
+  let g = 0;
+  let a = 0;
+  const from = mi ?? 0;
+  const to = mi === undefined ? day.matchCount : mi + 1;
+  for (let i = from; i < to; i++) {
+    for (const x of day.matches[i].goals) {
+      if (x.scorer === id) g++;
+      if (x.assist === id) a++;
+    }
+  }
+  return { g, a };
+}
+
 export function totals(day: MatchDay): { gt: number; opp: number } {
   let gt = 0;
   let opp = 0;

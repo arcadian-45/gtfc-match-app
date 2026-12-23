@@ -630,6 +630,35 @@ const ORDER = [];
     expect(d.matches[2].goals[7].scorer === '', '미지정 줄이 없음');
     return `합계 ${total} : ${opp} · 득점자 줄 ${d.matches.slice(0, 6).reduce((s, m) => s + m.goals.length, 0)}개`;
   });
+  await check('표에 득점·도움 표시: 이름 옆은 그날 합계, 경기 칸은 그 경기 것', async () => {
+    const d = await day();
+    const seen = await page.evaluate(() =>
+      [...document.querySelectorAll('.app .lt-row')].map((row) => {
+        const num = (el, k) => (el ? Number(el.dataset[k]) : 0);
+        return {
+          g: num(row.querySelector('.c-name .ga.g'), 'g'),
+          a: num(row.querySelector('.c-name .ga.a'), 'a'),
+          cells: [...row.querySelectorAll('.cell')].map((c) => [num(c.querySelector('.ga.g'), 'g'), num(c.querySelector('.ga.a'), 'a')]),
+          cut: row.querySelector('.c-name .nm').scrollWidth > row.querySelector('.c-name .nm').clientWidth + 0.5,
+        };
+      }),
+    );
+    let scorers = 0;
+    let assisters = 0;
+    d.attendees.forEach((a, r) => {
+      const per = d.matches.slice(0, d.matchCount).map((m) => [m.goals.filter((x) => x.scorer === a.id).length, m.goals.filter((x) => x.assist === a.id).length]);
+      const g = per.reduce((s, x) => s + x[0], 0);
+      const as = per.reduce((s, x) => s + x[1], 0);
+      if (g) scorers++;
+      if (as) assisters++;
+      expect(seen[r].g === g && seen[r].a === as, `${r + 1}번 이름 옆 표시가 기록과 다름: ${seen[r].g}/${seen[r].a} ≠ ${g}/${as}`);
+      expect(JSON.stringify(seen[r].cells) === JSON.stringify(per), `${r + 1}번 경기 칸 표시가 기록과 다름`);
+      expect(!seen[r].cut, `${r + 1}번 이름이 잘림`);
+    });
+    expect(scorers > 0 && assisters > 0, '득점자·도움 기록이 없어 확인할 수 없음');
+    await shot('10b-goal-marks');
+    return `득점 ${scorers}명 · 도움 ${assisters}명 표시`;
+  });
   await check('득점을 줄이면 입력한 줄이 사라진다고 확인을 받음', async () => {
     await tap('.app [data-score="6"]');
     await tap('.sd [data-pad="gt-3"]');

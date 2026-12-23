@@ -719,6 +719,7 @@ button {
   text-align: left;
 }
 .c-name .nm {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -732,6 +733,13 @@ button {
   padding: 0 6px;
   line-height: 1.4;
   flex: none;
+}
+/* 실명을 넣은 새 용병의 별칭(용병1)은 자리가 모자라면 이름보다 먼저 줄어든다 */
+.c-name .kind.gn {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .cell {
   border-left: 1px solid var(--line);
@@ -781,6 +789,48 @@ button {
   border-radius: 999px;
   padding: 0 6px;
   background: #fff;
+}
+/* 득점(공 그림)과 도움(A): 이름 옆에는 그날 합계, 경기 칸에는 그 경기 것(왼쪽 A, 오른쪽 공) */
+.ga {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--text);
+  flex: none;
+}
+.ga .ball {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.ga.a {
+  color: var(--blue);
+}
+.ga.a i {
+  font-style: normal;
+  font-size: 12px;
+}
+.ga-tot {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.cell .ga {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.cell .ga.a {
+  left: 3px;
+}
+.cell .ga.g {
+  right: 3px;
 }
 .pin {
   position: absolute;
