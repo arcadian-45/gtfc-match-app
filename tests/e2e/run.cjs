@@ -828,6 +828,79 @@ const ORDER = [];
     expect((await page.locator('.app [data-score="6"]').innerText()).replace(/\s+/g, '') === '1:4', '화면 표시가 다름');
     await shot('16-offline-restart');
   });
+  await check('갑자기 꺼짐: 입력 직후 강제 종료해도 다시 켜면 입력과 보던 화면이 그대로', async () => {
+    // 저장이 "디스크 기록 확인" 방식으로 나가는지 본다
+    await page.evaluate(() => {
+      window.__dur = [];
+      const orig = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (s, mode, o) {
+        const t = orig.call(this, s, mode, o);
+        if (mode === 'readwrite') window.__dur.push(t.durability);
+        return t;
+      };
+    });
+    await tap('.app [data-score="6"]');
+    await tap('.sd [data-pad="opp-5"]');
+    await tap('.sd .dlg-head > .btn');
+    await tap('[data-role="big"]');
+    await page.locator('.full').waitFor();
+    const dur = await page.evaluate(() => window.__dur);
+    expect(dur.length >= 2 && dur.every((d) => d === 'strict'), `저장 방식: ${dur.join(',')}`);
+    await sleep(150);
+    // 전원이 끊긴 것처럼 브라우저를 정리할 틈 없이 죽인다
+    try {
+      require('child_process').execSync(`pkill -9 -f -- "--user-data-dir=${profile}"`);
+    } catch {
+      /* 이미 꺼졌으면 넘어간다 */
+    }
+    await ctx.close().catch(() => {});
+    await sleep(300);
+    ctx = await launch();
+    await ctx.setOffline(true);
+    ctx.setDefaultTimeout(8000);
+    page = ctx.pages()[0] || (await ctx.newPage());
+    watch(page);
+    await page.goto(url);
+    await page.locator('.full [data-row="30"]').waitFor();
+    const d = await day();
+    expect(d.matches[5].opp === 5 && d.attendees.length === 30, '강제 종료 뒤 데이터가 다름');
+    expect((await readDb()).meta.view === 'big', '보던 화면이 저장되지 않음');
+    await shot('16b-crash-restore');
+    await tap('.full .lt-bar .btn');
+    await page.locator('.full').waitFor({ state: 'detached' });
+    await sleep(150);
+    expect((await readDb()).meta.view === 'main', '닫은 뒤 화면이 저장되지 않음');
+    await tap('.app [data-score="6"]');
+    await tap('.sd [data-pad="opp-4"]');
+    await tap('.sd .dlg-head > .btn');
+    return `저장 ${dur.length}회 모두 strict`;
+  });
+  await check('저장 실패: 기기에 저장하지 못하면 빨간 알림으로 알린다', async () => {
+    await page.evaluate(() => {
+      window.__put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function () {
+        throw new DOMException('quota', 'QuotaExceededError');
+      };
+    });
+    const was = (await readDb()).meta.sel; // 선택한 경기(0부터). 끝나면 원래대로 돌려놓는다
+    const other = was === 0 ? 1 : 0;
+    await tap(`.app [data-match="${other + 1}"]`);
+    const t = page.locator('.toast.warn', { hasText: '저장하지 못했습니다' });
+    await t.waitFor();
+    // 일부러 낸 저장 실패 한 건만 "실행 중 오류" 목록에서 뺀다
+    const made = errors.filter((e) => e.includes('저장 실패') && e.includes('QuotaExceededError'));
+    expect(made.length === 1, `저장 실패 기록 ${made.length}건`);
+    errors.splice(errors.indexOf(made[0]), 1);
+    expect((await readDb()).meta.sel === was, '실패해야 할 저장이 들어감');
+    await shot('16c-save-failed');
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.put = window.__put;
+    });
+    await tap(`.app [data-match="${was + 1}"]`);
+    await sleep(200);
+    expect((await readDb()).meta.sel === was, '다시 저장되지 않음');
+    await t.waitFor({ state: 'detached', timeout: 10000 });
+  });
 
   // ===== 9. 경기 종료 · 결과 파일 · 결과 화면 (오프라인 상태 그대로) =====
   let firstId = '';

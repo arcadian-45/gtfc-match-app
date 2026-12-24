@@ -4,7 +4,7 @@ import { isBlank, todayIso } from '../model/day';
 import { findAttendee, label } from '../model/names';
 import type { Kind } from '../model/types';
 import { BUILD_ID } from '../platform';
-import { current, getState, mutate, useStore } from '../store/store';
+import { current, getState, mutate, setView, useStore } from '../store/store';
 import { importRosterFlow, newDayFlow, registerFlow, renameTo } from './actions';
 import { Admin } from './Admin';
 import { EndDialog } from './EndDialog';
@@ -19,7 +19,6 @@ import { ScoreDialog } from './ScoreDialog';
 import { ShowMode } from './ShowMode';
 import { fmtDate, TopBar } from './TopBar';
 
-type View = 'main' | 'big' | 'attend' | 'show' | 'result';
 type Dialog =
   | null
   | { type: 'pick' }
@@ -31,11 +30,6 @@ type Dialog =
   | { type: 'admin'; tab?: 'roster' | 'days' | 'app' };
 
 const q = new URLSearchParams(location.search);
-
-function initialView(): View {
-  const v = q.get('open');
-  return v === 'show' || v === 'big' || v === 'attend' || v === 'result' ? v : 'main';
-}
 
 function initialDialog(): Dialog {
   const v = q.get('open');
@@ -78,7 +72,7 @@ async function startupGuide(openAdmin: () => void): Promise<void> {
 
 export function App() {
   const s = useStore();
-  const [view, setView] = useState<View>(initialView);
+  const view = s.view;
   const [dlg, setDlg] = useState<Dialog>(initialDialog);
   const guided = useRef(false);
   const wasReady = useRef(s.pwa.offlineReady);
@@ -100,6 +94,11 @@ export function App() {
     }
     wasReady.current = s.pwa.offlineReady;
   }, [s.pwa.offlineReady]);
+
+  // 기기에 저장하지 못하면 바로 알린다(꺼지면 이 입력은 남지 않는다)
+  useEffect(() => {
+    if (s.saveFailed) toast('기기에 저장하지 못했습니다 · 방금 입력한 내용이 꺼지면 사라질 수 있습니다', { tone: 'warn', ms: 8000 });
+  }, [s.saveFailed]);
 
   if (!s.loaded) return <div class="loading">불러오는 중</div>;
   const day = current();
