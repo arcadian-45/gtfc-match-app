@@ -25,12 +25,19 @@ export interface PwaState {
   installed: boolean; // 방금 이 화면에서 설치함
 }
 
+/** 화면 전체를 덮는 보기. 꺼졌다 켜져도 보던 화면으로 돌아오도록 함께 저장한다. */
+export type View = 'main' | 'big' | 'attend' | 'show' | 'result';
+const VIEWS: View[] = ['main', 'big', 'attend', 'show', 'result'];
+const asView = (v: unknown): View => (VIEWS.includes(v as View) ? (v as View) : 'main');
+
 export interface State {
   loaded: boolean;
   roster: Roster;
   days: MatchDay[];
   currentId: string;
   sel: number; // 선택한 경기(0부터)
+  view: View; // 보고 있던 화면(출석 받기, 크게 보기, 보여주기, 결과)
+  saveFailed: boolean; // 마지막 저장이 실패함(화면에 경고를 띄운다)
   undo: Snap[];
   pwa: PwaState;
   demo: boolean; // 시안·테스트용 예시 데이터(저장하지 않음)
@@ -42,6 +49,8 @@ let state: State = {
   days: [],
   currentId: '',
   sel: 0,
+  view: 'main',
+  saveFailed: false,
   undo: [],
   pwa: { supported: false, offlineReady: false, updateReady: false, persisted: null, standalone: false, installable: false, installed: false },
   demo: false,
@@ -86,9 +95,13 @@ function persist(entries: Record<string, unknown>): void {
   if (state.demo) return;
   writeChain = writeChain
     .then(() => dbWrite(entries))
+    .then(() => {
+      if (state.saveFailed) set({ saveFailed: false });
+    })
     .catch((e) => {
       lastSaveError = e;
       console.error('저장 실패', e);
+      if (!state.saveFailed) set({ saveFailed: true });
     });
 }
 
@@ -97,7 +110,7 @@ export function flush(): Promise<void> {
   return writeChain;
 }
 
-const meta = () => ({ currentId: state.currentId, sel: state.sel });
+const meta = () => ({ currentId: state.currentId, sel: state.sel, view: state.view });
 
 // ---------- 시작 ----------
 
@@ -127,10 +140,12 @@ async function bundledRoster(): Promise<Roster | null> {
 }
 
 export async function init(): Promise<void> {
-  const demoN = Number(new URLSearchParams(location.search).get('demo'));
+  const query = new URLSearchParams(location.search);
+  const demoN = Number(query.get('demo'));
+  const asked = query.get('open'); // 시안·검증용: 주소로 화면을 지정해 연다
   if (demoN > 0) {
     const day = demoDay(demoN);
-    set({ loaded: true, demo: true, roster: { ...DEMO_ROSTER }, days: [day], currentId: day.id, sel: 2 });
+    set({ loaded: true, demo: true, roster: { ...DEMO_ROSTER }, days: [day], currentId: day.id, sel: 2, view: asView(asked) });
     return;
   }
   let all: Record<string, unknown> = {};
@@ -153,10 +168,12 @@ export async function init(): Promise<void> {
   const days = Object.keys(all)
     .filter((k) => k.startsWith('day:'))
     .map((k) => upgradeDay(all[k] as MatchDay));
-  const m = (all.meta as { currentId?: string; sel?: number }) ?? {};
+  const m = (all.meta as { currentId?: string; sel?: number; view?: string }) ?? {};
   let currentId = m.currentId && days.some((d) => d.id === m.currentId) ? m.currentId : '';
   if (!currentId && days.length) currentId = sortDays(days)[0].id;
-  state = { ...state, roster, days, currentId, sel: m.sel ?? 0 };
+  // 보던 화면은 같은 경기일을 다시 열 때만 되살린다
+  const view = asked ? asView(asked) : currentId && currentId === m.currentId ? asView(m.view) : 'main';
+  state = { ...state, roster, days, currentId, sel: m.sel ?? 0, view };
   if (!currentId) {
     startNewDay();
   } else {
@@ -191,7 +208,7 @@ export function pruneDays(days: MatchDay[], keepId: string): { keep: MatchDay[];
 export function startNewDay(date = todayIso()): void {
   const day = newDay(state.roster, date);
   const { keep, drop } = pruneDays([...state.days, day], day.id);
-  state = { ...state, days: keep, currentId: day.id, sel: 0, undo: [] };
+  state = { ...state, days: keep, currentId: day.id, sel: 0, view: 'main', undo: [] };
   const entries: Record<string, unknown> = { [`day:${day.id}`]: day, meta: meta() };
   for (const d of drop) entries[`day:${d.id}`] = undefined;
   persist(entries);
@@ -201,7 +218,7 @@ export function startNewDay(date = todayIso()): void {
 export function openDay(id: string): void {
   if (!state.days.some((d) => d.id === id)) return;
   const { keep, drop } = pruneDays(state.days, id);
-  state = { ...state, days: keep, currentId: id, sel: 0, undo: [] };
+  state = { ...state, days: keep, currentId: id, sel: 0, view: 'main', undo: [] };
   const entries: Record<string, unknown> = { meta: meta() };
   for (const d of drop) entries[`day:${d.id}`] = undefined;
   persist(entries);
@@ -270,6 +287,13 @@ export function undo(): boolean {
 export function setSel(mi: number): void {
   if (mi === state.sel) return;
   set({ sel: mi });
+  persist({ meta: meta() });
+}
+
+/** 화면을 바꾼다. 꺼졌다 켜져도 이 화면으로 돌아오도록 바로 저장한다. */
+export function setView(view: View): void {
+  if (view === state.view) return;
+  set({ view });
   persist({ meta: meta() });
 }
 

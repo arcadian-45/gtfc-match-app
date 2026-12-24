@@ -41,7 +41,9 @@ export function dbWrite(entries: Record<string, unknown>): Promise<void> {
   return open().then(
     (db) =>
       new Promise<void>((resolve, reject) => {
-        const t = db.transaction(STORE, 'readwrite');
+        // 'strict': 디스크에 실제로 기록된 것을 확인한 뒤에야 저장을 마친다.
+        // 추위로 태블릿이 갑자기 꺼져도 방금 입력한 것이 남게 하려는 것이다(기본값은 운영체제에 넘기기만 하고 끝낸다).
+        const t = db.transaction(STORE, 'readwrite', { durability: 'strict' });
         const s = t.objectStore(STORE);
         for (const [k, v] of Object.entries(entries)) {
           if (v === undefined) s.delete(k);
