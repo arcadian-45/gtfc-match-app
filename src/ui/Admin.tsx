@@ -1,6 +1,6 @@
 // 관리 메뉴: 명단(회원·용병·상대 팀·경기장), 경기(새 경기·최근 경기), 앱 정보(버전·오프라인·새 버전).
 import { useState } from 'preact/hooks';
-import { cleanNumber, splitNames, splitPlayers } from '../model/csv';
+import { cleanNumber, exported, nextRev, splitNames, splitPlayers } from '../model/csv';
 import { isBlank } from '../model/day';
 import { totals } from '../model/names';
 import type { RosterList } from '../model/types';
@@ -8,7 +8,7 @@ import { APP_VERSION, BUILD_ID } from '../platform';
 import { isIos, promptInstall } from '../pwa/install';
 import { applyUpdate, checkForUpdate } from '../pwa/register';
 import { deleteDay, getState, KEEP_DAYS, mutateBoth, mutateRoster, openDay, sortDays, useStore } from '../store/store';
-import { exportRosterFlow, importRosterFlow, newDayFlow } from './actions';
+import { exportRosterFlow, importRosterFlow, newDayFlow, testUploadFlow, uploadCodeFlow } from './actions';
 import { confirmBox, Overlay, pick, promptText, toast } from './host';
 import { fmtDate } from './TopBar';
 
@@ -182,7 +182,7 @@ function DaysTab({ onClose }: { onClose: () => void }) {
     const d = s.days.find((x) => x.id === id)!;
     const ok = await confirmBox({
       title: `${fmtDate(d.date)} 경기 삭제`,
-      body: d.savedRev === 0 && !isBlank(d) ? '결과 파일을 저장하지 않은 경기입니다. 삭제하면 되돌릴 수 없습니다.' : '삭제하면 되돌릴 수 없습니다.',
+      body: !exported(d) && !isBlank(d) ? '결과 파일을 저장하지 않은 경기입니다. 삭제하면 되돌릴 수 없습니다.' : '삭제하면 되돌릴 수 없습니다.',
       ok: '삭제',
       danger: true,
     });
@@ -216,7 +216,15 @@ function DaysTab({ onClose }: { onClose: () => void }) {
                 <small>고유번호 {d.id}</small>
               </div>
               {cur && <span class="tag accent big">지금 열려 있음</span>}
-              {d.savedRev > 0 ? <span class="tag mute big">저장됨 · 수정 {d.savedRev}차</span> : !isBlank(d) && <span class="tag warn big">결과 파일 미저장</span>}
+              {d.sendWanted ? (
+                <span class="tag warn big">업로드 대기</span>
+              ) : d.sentRev > 0 ? (
+                <span class={`tag big ${nextRev(d) === d.sentRev ? 'mute' : 'warn'}`}>{nextRev(d) === d.sentRev ? `업로드됨 · 수정 ${d.sentRev}차` : '업로드 뒤 바뀜'}</span>
+              ) : d.savedRev > 0 ? (
+                <span class="tag mute big">저장됨 · 수정 {d.savedRev}차</span>
+              ) : (
+                !isBlank(d) && <span class="tag warn big">결과 파일 미저장</span>
+              )}
               <button
                 class="btn"
                 disabled={cur}
@@ -252,6 +260,14 @@ function AppTab() {
     });
   };
   const p = s.pwa;
+  const up = s.upload;
+  const [testing, setTesting] = useState(false);
+  const test = async () => {
+    setTesting(true);
+    await testUploadFlow();
+    setTesting(false);
+  };
+  const waiting = s.days.filter((d) => d.sendWanted).length;
   const install = async () => {
     const r = await promptInstall();
     if (r === 'accepted') toast('설치했습니다 · 홈 화면의 GT FC 아이콘으로 열어 주세요', { ms: 5000 });
@@ -292,12 +308,35 @@ function AppTab() {
           <b>{p.updateReady ? '새 버전이 준비됐습니다' : '적용할 새 버전 없음'}</b>
         </div>
         <div class="wide">
+          <span>결과 업로드</span>
+          <b class={up.url && up.code && !waiting ? 'ok' : up.url ? 'warn' : ''} data-role="upload-state">
+            {!up.url
+              ? '연결 전 · 결과 파일 저장만 됩니다'
+              : !up.code
+                ? '업로드 암호를 아직 넣지 않았습니다'
+                : waiting
+                  ? `업로드 대기 ${waiting}건 · 인터넷이 연결되면 자동으로 올립니다`
+                  : '업로드할 수 있습니다 · 암호 입력됨 (인터넷 연결 필요)'}
+          </b>
+        </div>
+        <div class="wide">
           <span>홈 화면 설치</span>
           <b class={p.standalone ? 'ok' : ''} data-role="install-state">
             {installState}
           </b>
         </div>
       </div>
+      {up.url && (
+        <div class="ad-row">
+          <button class="btn" onClick={() => void uploadCodeFlow().then((ok) => ok && toast('업로드 암호를 넣었습니다'))} data-role="upload-code">
+            {up.code ? '암호 바꾸기' : '업로드 암호 넣기'}
+          </button>
+          <button class="btn" onClick={test} disabled={testing} data-role="upload-test">
+            {testing ? '확인 중' : '연결 확인 (인터넷 필요)'}
+          </button>
+          <span class="ed-note">경기 종료 창의 "결과 업로드"로 결과를 올립니다. 인터넷(와이파이·핫스팟)에 연결돼 있어야 합니다. 암호는 이 태블릿에만 저장됩니다.</span>
+        </div>
+      )}
       {!p.standalone && (
         <div class="ad-row">
           {p.installable && (

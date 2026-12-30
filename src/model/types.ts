@@ -61,6 +61,9 @@ export interface MatchDay {
   rev: number; // 수정 차수. 저장한 뒤 내용을 고쳐 다시 저장하면 +1
   savedRev: number; // 마지막으로 저장한 차수. 0이면 결과 파일 미저장
   savedHash: string; // 마지막으로 저장한 내용의 지문(다시 저장할 때 내용이 바뀌었는지 판단)
+  sentRev: number; // 마지막으로 구글 시트에 보낸 차수. 0이면 보낸 적 없음
+  sentHash: string; // 마지막으로 보낸 내용의 지문
+  sendWanted: boolean; // "구글 시트로 보내기"를 눌렀지만 아직 못 보냄(인터넷이 되면 자동으로 보낸다)
   createdAt: number;
   date: string; // YYYY-MM-DD
   time: string; // "06:00~09:00"

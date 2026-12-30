@@ -1,5 +1,5 @@
 // 화면에서 일어나는 동작의 흐름(확인 → 변경 → 알림). 컴포넌트는 여기 함수를 부르기만 한다.
-import { bodyHash, decodeBytes, mergeRoster, nextRev, parseRoster, resultCsv, resultFileName, rosterCsv, rosterSize, yymmdd } from '../model/csv';
+import { bodyHash, decodeBytes, exported, mergeRoster, nextRev, parseRoster, resultCsv, resultFileName, rosterCsv, rosterSize, yymmdd } from '../model/csv';
 import {
   addAttendee,
   applyFormation,
@@ -29,8 +29,9 @@ import { distribute, fieldCount, fieldSize, isAvailable, restingIds } from '../m
 import { findAttendee, label, shortName } from '../model/names';
 import { DEFAULT_TEAM_SIZE, NO_ASSIST, NONE, OPP, OWN_GOAL, TEAM_SIZES, type Formation, type Kind, type MatchDay, type Status } from '../model/types';
 import { APP_VERSION, canShareFiles, pickFile, readFile, saveFile, shareFile } from '../platform';
-import { current, getState, mutate, mutateBoth, mutateRoster, setSel, startNewDay, undo, venueOptions } from '../store/store';
-import { confirmBox, pick, promptText, toast, type Option, type OptionGroup } from './host';
+import { current, getState, mutate, mutateBoth, mutateRoster, setSel, setUploadCode, startNewDay, undo, updateDay, venueOptions } from '../store/store';
+import { sendDay, testConnection, type SendResult } from '../upload';
+import { askCode, confirmBox, pick, promptText, toast, type Option, type OptionGroup } from './host';
 
 const NEW = '@new';
 
@@ -435,6 +436,54 @@ export async function saveResultFlow(mode: 'save' | 'share'): Promise<boolean> {
 
 export { canShareFiles };
 
+// ---------- 결과 업로드(받는 곳은 사용자의 구글 시트지만 화면에서는 "업로드"라고만 한다) ----------
+
+/** 업로드 암호를 숫자판으로 받는다. 태블릿마다 한 번만 넣으면 된다. */
+export async function uploadCodeFlow(): Promise<boolean> {
+  const code = await askCode({ title: '업로드 암호', hint: '운영 담당자에게 받은 숫자 암호를 눌러 주세요. 이 태블릿에 한 번만 넣으면 됩니다.' });
+  if (!code) return false;
+  setUploadCode(code);
+  return true;
+}
+
+const SEND_FAIL: Record<Exclude<SendResult, 'sent' | 'code'>, string> = {
+  offline: '인터넷에 연결되지 않아 업로드하지 못했습니다 · 연결되면 자동으로 올립니다',
+  setup: '받는 쪽 설정이 끝나지 않았습니다 · 운영 담당자에게 알려 주세요',
+  rejected: '업로드가 거절됐습니다 · 결과 파일을 저장해서 전달해 주세요',
+  unset: '업로드할 곳이 아직 연결되지 않았습니다',
+};
+
+/** 지금 경기일의 결과를 업로드한다. 인터넷이 안 되면 "업로드 대기"로 남고, 연결되면 자동으로 올린다. */
+export async function sendResultFlow(): Promise<boolean> {
+  const id = current().id;
+  if (!getState().upload.url) return void toast(SEND_FAIL.unset, { tone: 'warn' }), false;
+  if (!getState().upload.code && !(await uploadCodeFlow())) return false;
+  for (let tries = 0; tries < 3; tries++) {
+    // 보내는 도중에 꺼져도 다음에 켰을 때 이어서 보내도록 먼저 표시해 둔다
+    updateDay(id, (x) => void (x.sendWanted = true));
+    const r = await sendDay(id);
+    if (r === 'sent') {
+      const d = getState().days.find((x) => x.id === id);
+      toast(`결과를 업로드했습니다 (수정 ${d?.sentRev ?? 1}차)`);
+      return true;
+    }
+    if (r !== 'code') return void toast(SEND_FAIL[r], { tone: 'warn', ms: 6000 }), false;
+    toast('업로드 암호가 맞지 않습니다 · 다시 넣어 주세요', { tone: 'warn' });
+    if (!(await uploadCodeFlow())) return false;
+  }
+  return false;
+}
+
+/** 관리 → 앱 정보: 주소와 암호가 맞는지 확인만 한다(결과는 보내지 않는다). */
+export async function testUploadFlow(): Promise<boolean> {
+  if (!getState().upload.code && !(await uploadCodeFlow())) return false;
+  const r = await testConnection();
+  if (r === 'sent') return void toast('연결 확인 완료 · 이 태블릿에서 결과를 업로드할 수 있습니다', { ms: 5000 }), true;
+  if (r === 'code') return void toast('업로드 암호가 맞지 않습니다 · "암호 바꾸기"로 다시 넣어 주세요', { tone: 'warn', ms: 6000 }), false;
+  toast(r === 'offline' ? '연결하지 못했습니다 · 인터넷 연결을 확인해 주세요' : SEND_FAIL[r], { tone: 'warn', ms: 6000 });
+  return false;
+}
+
 // ---------- 명단 ----------
 
 export function exportRosterFlow(): void {
@@ -485,7 +534,7 @@ export async function importRosterFile(file: File): Promise<boolean> {
 export async function newDayFlow(): Promise<boolean> {
   const d = current();
   if (!isBlank(d)) {
-    const unsaved = d.savedRev === 0;
+    const unsaved = !exported(d);
     const ok = await confirmBox({
       title: '새 경기를 시작할까요?',
       body: unsaved

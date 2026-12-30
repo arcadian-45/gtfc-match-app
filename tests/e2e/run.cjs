@@ -214,6 +214,8 @@ const ORDER = [];
   fs.cpSync(BUILT, DIST, { recursive: true });
   // 앱에 들어 있는 기본 명단은 검증용으로 비워 두고 시작한다(실제 명단에 기대지 않는다). 아래에서 새 버전과 함께 바꿔 본다.
   fs.writeFileSync(path.join(DIST, 'roster.csv'), '구분,이름,등번호\r\n');
+  // 받는 주소도 비운다: 검증이 실제 받는 주소로 요청을 보내면 안 된다(업로드 검증은 가짜 주소를 따로 넣는다)
+  fs.writeFileSync(path.join(DIST, 'upload.json'), JSON.stringify({ url: '' }));
   const server = await serve();
   const url = `http://127.0.0.1:${server.address().port}${BASE}`;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfc-profile-'));
@@ -917,6 +919,7 @@ const ORDER = [];
     return buf.toString('utf8').slice(1).split('\r\n').filter(Boolean).map((l) => l.split(','));
   };
   await check('결과 파일 저장 (오프라인, CSV 1개, 고유번호·수정 1차)', async () => {
+    expect((await page.locator('[data-role="send-result"]').count()) === 0, '받는 주소가 없는데 보내기 버튼이 보임');
     const [dl] = await Promise.all([page.waitForEvent('download'), tap('[data-role="save-result"]')]);
     const name = dl.suggestedFilename();
     const file = path.join(OUT, 'result-1.csv');
@@ -1241,6 +1244,185 @@ const ORDER = [];
       await ctx2.close();
     }
     return '안내 없이 바로 출석 · 말에 등번호 8';
+  });
+
+  await check('결과 업로드: 암호 확인 → 업로드 → 인터넷이 끊기면 대기했다가 연결되면 자동으로, 껐다 켜도 이어서 올림', async () => {
+    // 받는 쪽 흉내: 구글처럼 다른 주소(다른 출처)에 있고, 보낸 뒤 다른 경로로 한 번 넘겨서(302) 답한다
+    const got = [];
+    const replies = new Map();
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    const mock = http.createServer((req, res) => {
+      const u = new URL(req.url, 'http://x');
+      if (req.method === 'POST' && u.pathname === '/exec') {
+        let body = '';
+        req.on('data', (c) => (body += c));
+        req.on('end', () => {
+          let msg = null;
+          try {
+            msg = JSON.parse(body);
+          } catch {
+            /* 형식 오류로 답한다 */
+          }
+          const type = req.headers['content-type'] || '';
+          let out;
+          if (!msg || !type.startsWith('text/plain')) out = { ok: false, error: 'format' };
+          else if (msg.code !== '2468') out = { ok: false, error: 'code' };
+          else if (msg.ping) out = { ok: true, ping: true };
+          else out = { ok: true, id: msg.id, rev: msg.rev };
+          got.push({ ...msg, reply: out });
+          const key = String(got.length);
+          replies.set(key, out);
+          res.writeHead(302, { ...cors, Location: `/echo?k=${key}` });
+          res.end();
+        });
+      } else if (req.method === 'GET' && u.pathname === '/echo') {
+        res.writeHead(200, { ...cors, 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(replies.get(u.searchParams.get('k'))));
+      } else {
+        res.writeHead(404, cors);
+        res.end();
+      }
+    });
+    await new Promise((r) => mock.listen(0, 'localhost', r));
+    // 앱은 127.0.0.1, 받는 쪽은 localhost라 출처가 다르다
+    fs.writeFileSync(path.join(DIST, 'upload.json'), JSON.stringify({ url: `http://localhost:${mock.address().port}/exec` }));
+    const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfc-profile3-'));
+    const open3 = async () => {
+      const c = await chromium.launchPersistentContext(fresh, { viewport: { width: 1280, height: 800 }, hasTouch: true, env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } });
+      const p = c.pages()[0] || (await c.newPage());
+      watch(p);
+      await p.goto(url);
+      await p.locator('.app [data-role="pick"]').waitFor();
+      return [c, p];
+    };
+    let [c3, p3] = await open3();
+    const db3 = () =>
+      p3.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const q = indexedDB.open('gtfc-match-app');
+            q.onsuccess = () => {
+              const out = {};
+              const t = q.result.transaction('kv');
+              const cur = t.objectStore('kv').openCursor();
+              cur.onsuccess = () => {
+                if (cur.result) {
+                  out[String(cur.result.key)] = cur.result.value;
+                  cur.result.continue();
+                }
+              };
+              t.oncomplete = () => resolve(out);
+            };
+          }),
+      );
+    const day3 = async () => {
+      const all = await db3();
+      return all['day:' + all.meta.currentId];
+    };
+    const state = () => p3.locator('[data-role="send-state"]').innerText();
+    const keys = async (code) => {
+      await p3.locator('.kp').waitFor();
+      for (const k of code) await p3.locator(`.kp [data-key="${k}"]`).tap();
+      await p3.locator('.kp [data-role="code-ok"]').tap();
+    };
+    const score = async (n) => {
+      await p3.locator('.app [data-score="1"]').tap();
+      await p3.locator(`.sd [data-pad="opp-${n}"]`).tap();
+      await p3.locator('.sd .dlg-head > .btn').tap();
+    };
+    const openEnd = async () => {
+      await p3.locator('.toast').waitFor({ state: 'detached', timeout: 9000 }).catch(() => {});
+      await p3.locator('[data-role="end"]').tap();
+      await p3.locator('.ed').waitFor();
+    };
+    const closeEnd = () => p3.locator('.ed .dlg-head > .btn').tap();
+    let step = '준비';
+    try {
+      await p3.locator('[data-role="pick"]').tap();
+      await p3.locator('.np [data-name="기본선수2"]').tap();
+      await p3.locator('.dlg .btn.primary').tap();
+      await p3.locator('.app [data-row="1"]').waitFor();
+      await score(1);
+
+      step = '1 암호와 첫 업로드';
+      // 1) 암호 없이 누르면 숫자판이 뜬다. 틀린 암호는 다시 묻고, 맞으면 보낸다
+      await openEnd();
+      expect((await state()).includes('아직 업로드하지 않았습니다'), await state());
+      expect((await p3.locator('[data-role="send-result"]').innerText()).trim() === '결과 업로드' && (await p3.locator('[data-role="net-state"]').innerText()).includes('인터넷 연결됨'), '버튼 이름이나 연결 안내가 다름');
+      expect(!(await p3.locator('.ed').innerText()).includes('구글'), '화면에 구글이라는 말이 보임');
+      await p3.locator('[data-role="send-result"]').tap();
+      expect((await p3.locator('.kp [data-role="code-ok"]').isDisabled()) === true, '숫자를 넣기 전에 확인이 눌림');
+      await p3.screenshot({ path: path.join(OUT, '23-upload-code.png') });
+      await keys('1111');
+      await p3.locator('.toast', { hasText: '암호가 맞지 않습니다' }).waitFor();
+      await keys('2468');
+      await p3.locator('.toast', { hasText: '결과를 업로드했습니다 (수정 1차)' }).waitFor();
+      expect((await state()).includes('업로드 완료 (수정 1차)'), await state());
+      expect((await p3.locator('input:not([type=file]), textarea').count()) === 0, '글자 입력 칸이 생김');
+      await p3.screenshot({ path: path.join(OUT, '24-upload-sent.png') });
+      let d = await day3();
+      const first = got[got.length - 1];
+      expect(got.length === 2 && got[0].reply.error === 'code', `받은 횟수 ${got.length}`);
+      expect(first.id === d.id && first.rev === 1 && first.csv.startsWith('\ufeff형식,GTFC-RESULT') && first.csv.includes(`정보,고유번호,${d.id}`), '보낸 내용이 결과 파일과 다름');
+      expect(d.sentRev === 1 && d.sendWanted === false && (await db3()).uploadCode === '2468', '보낸 기록이 저장되지 않음');
+      await closeEnd();
+
+      step = '2 인터넷 끊김';
+      // 2) 내용을 고친 뒤 인터넷이 끊긴 채 누르면 대기로 남고, 연결되면 저절로 보낸다
+      await score(2);
+      await openEnd();
+      expect((await state()).includes('업로드한 뒤 내용이 바뀌었습니다'), await state());
+      await c3.setOffline(true);
+      await p3.locator('[data-role="net-state"].off', { hasText: '인터넷 연결 안 됨' }).waitFor();
+      await p3.locator('[data-role="send-result"]').tap();
+      await p3.locator('.toast', { hasText: '연결되면 자동으로 올립니다' }).waitFor();
+      expect((await state()).includes('업로드 대기 중'), await state());
+      expect((await day3()).sendWanted === true && got.length === 2, '대기로 남지 않음');
+      await p3.screenshot({ path: path.join(OUT, '25-upload-waiting.png') });
+      step = '2 다시 연결';
+      await c3.setOffline(false);
+      await p3.locator('.toast', { hasText: '결과를 업로드했습니다' }).waitFor({ timeout: 15000 });
+      d = await day3();
+      expect(got.length === 3 && got[2].rev === 2 && got[2].id === d.id && d.sentRev === 2 && d.sendWanted === false, `자동으로 보내지 않음 (받은 횟수 ${got.length})`);
+      expect((await state()).includes('업로드 완료 (수정 2차)'), await state());
+      await closeEnd();
+
+      step = '3 껐다 켜기';
+      // 3) 대기 중에 앱을 껐다 켜도 이어서 보낸다
+      await score(3);
+      await openEnd();
+      await c3.setOffline(true);
+      await p3.locator('[data-role="send-result"]').tap();
+      await p3.locator('.toast', { hasText: '연결되면 자동으로 올립니다' }).waitFor();
+      await sleep(200);
+      await c3.close();
+      [c3, p3] = await open3();
+      await p3.locator('.toast', { hasText: '결과를 업로드했습니다' }).waitFor({ timeout: 15000 });
+      d = await day3();
+      expect(got.length === 4 && got[3].rev === 3 && got[3].csv.includes('경기,1,0,3,') && d.sentRev === 3 && d.sendWanted === false, `다시 켠 뒤 보내지 않음 (받은 횟수 ${got.length})`);
+
+      step = '4 관리 화면';
+      // 4) 관리 → 앱 정보: 상태와 연결 확인
+      await p3.locator('.toast').waitFor({ state: 'detached', timeout: 9000 }).catch(() => {});
+      await p3.locator('[data-role="admin"]').tap();
+      await p3.locator('.ad [data-tab="app"]').tap();
+      expect((await p3.locator('[data-role="upload-state"]').innerText()).includes('업로드할 수 있습니다'), await p3.locator('[data-role="upload-state"]').innerText());
+      await p3.locator('[data-role="upload-test"]').tap();
+      await p3.locator('.toast', { hasText: '연결 확인 완료' }).waitFor();
+      expect(got.length === 5 && got[4].ping === true && !('csv' in got[4]), '연결 확인이 결과를 보냄');
+      await p3.screenshot({ path: path.join(OUT, '26-upload-admin.png') });
+      await p3.locator('.ad [data-tab="days"]').tap();
+      await p3.locator('.ad-day .tag', { hasText: '업로드됨 · 수정 3차' }).waitFor();
+    } catch (e) {
+      await p3.screenshot({ path: path.join(OUT, 'FAIL-upload.png') }).catch(() => {});
+      e.message = `[${step}] ${String(e.message).replace(/\s+/g, ' ').slice(0, 400)}`;
+      throw e;
+    } finally {
+      await c3.close().catch(() => {});
+      mock.close();
+      fs.writeFileSync(path.join(DIST, 'upload.json'), JSON.stringify({ url: '' }));
+    }
+    return `받은 요청 ${got.length}건 (틀린 암호 1 · 결과 3 · 연결 확인 1)`;
   });
 
   await check('실행 중 오류 없음', async () => {

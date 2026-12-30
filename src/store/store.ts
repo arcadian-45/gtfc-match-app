@@ -1,6 +1,6 @@
 // 앱 상태. 입력 즉시 IndexedDB에 저장하고, 다시 켜면 마지막 상태로 복원한다.
 import { useEffect, useState } from 'preact/hooks';
-import { decodeBytes, emptyRoster, parseRoster, syncRoster } from '../model/csv';
+import { decodeBytes, emptyRoster, exported, parseRoster, syncRoster } from '../model/csv';
 import { isBlank, newDay, todayIso } from '../model/day';
 import { demoDay, DEMO_ROSTER } from '../model/demo';
 import { DEFAULT_TEAM_SIZE, DEFAULT_VENUE, type MatchDay, type Roster } from '../model/types';
@@ -30,6 +30,12 @@ export type View = 'main' | 'big' | 'attend' | 'show' | 'result';
 const VIEWS: View[] = ['main', 'big', 'attend', 'show', 'result'];
 const asView = (v: unknown): View => (VIEWS.includes(v as View) ? (v as View) : 'main');
 
+/** 구글 시트로 결과 보내기. 받는 주소는 앱과 함께 배포하고(public/upload.json), 암호는 태블릿마다 한 번 넣는다. */
+export interface UploadState {
+  url: string; // 받는 주소. 비어 있으면 보내기 기능을 숨긴다
+  code: string; // 보내기 암호(숫자). 저장소에는 넣지 않는다
+}
+
 export interface State {
   loaded: boolean;
   roster: Roster;
@@ -38,6 +44,7 @@ export interface State {
   sel: number; // 선택한 경기(0부터)
   view: View; // 보고 있던 화면(출석 받기, 크게 보기, 보여주기, 결과)
   saveFailed: boolean; // 마지막 저장이 실패함(화면에 경고를 띄운다)
+  upload: UploadState; // 구글 시트로 결과 보내기 설정
   undo: Snap[];
   pwa: PwaState;
   demo: boolean; // 시안·테스트용 예시 데이터(저장하지 않음)
@@ -51,6 +58,7 @@ let state: State = {
   sel: 0,
   view: 'main',
   saveFailed: false,
+  upload: { url: '', code: '' },
   undo: [],
   pwa: { supported: false, offlineReady: false, updateReady: false, persisted: null, standalone: false, installable: false, installed: false },
   demo: false,
@@ -117,6 +125,9 @@ const meta = () => ({ currentId: state.currentId, sel: state.sel, view: state.vi
 /** 예전 버전에서 저장한 경기일에 나중에 생긴 항목(경기 인원, 교체 기록)을 채운다. */
 function upgradeDay(d: MatchDay): MatchDay {
   d.teamSize ??= DEFAULT_TEAM_SIZE;
+  d.sentRev ??= 0;
+  d.sentHash ??= '';
+  d.sendWanted ??= false;
   for (const m of d.matches) m.subs ??= [];
   return d;
 }
@@ -139,13 +150,27 @@ async function bundledRoster(): Promise<Roster | null> {
   }
 }
 
+/** 앱에 함께 들어 있는 결과 받는 주소(public/upload.json). 없거나 비어 있으면 보내기 기능을 숨긴다. */
+async function bundledUploadUrl(): Promise<string> {
+  try {
+    const res = await fetch('./upload.json');
+    if (!res.ok) return '';
+    const url = ((await res.json()) as { url?: unknown }).url;
+    return typeof url === 'string' && /^https?:\/\//.test(url) ? url : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function init(): Promise<void> {
   const query = new URLSearchParams(location.search);
   const demoN = Number(query.get('demo'));
   const asked = query.get('open'); // 시안·검증용: 주소로 화면을 지정해 연다
   if (demoN > 0) {
     const day = demoDay(demoN);
-    set({ loaded: true, demo: true, roster: { ...DEMO_ROSTER }, days: [day], currentId: day.id, sel: 2, view: asView(asked) });
+    // 시안용: ?upload=1이면 보내기 화면이 보이게 가짜 주소와 암호를 넣는다(예시 화면은 실제로 보내지 않는다)
+    const upload = query.get('upload') ? { url: 'https://example.invalid/exec', code: '0000' } : state.upload;
+    set({ loaded: true, demo: true, roster: { ...DEMO_ROSTER }, days: [day], currentId: day.id, sel: 2, view: asView(asked), upload });
     return;
   }
   let all: Record<string, unknown> = {};
@@ -173,7 +198,8 @@ export async function init(): Promise<void> {
   if (!currentId && days.length) currentId = sortDays(days)[0].id;
   // 보던 화면은 같은 경기일을 다시 열 때만 되살린다
   const view = asked ? asView(asked) : currentId && currentId === m.currentId ? asView(m.view) : 'main';
-  state = { ...state, roster, days, currentId, sel: m.sel ?? 0, view };
+  const upload = { url: await bundledUploadUrl(), code: typeof all.uploadCode === 'string' ? all.uploadCode : '' };
+  state = { ...state, roster, days, currentId, sel: m.sel ?? 0, view, upload };
   if (!currentId) {
     startNewDay();
   } else {
@@ -188,7 +214,7 @@ export function sortDays(days: MatchDay[]): MatchDay[] {
 }
 
 /**
- * 최근 4경기일만 남긴다. 결과 파일을 한 번도 저장하지 않은 경기일은 지우지 않는다.
+ * 최근 4경기일만 남긴다. 결과를 한 번도 내보내지 않은(파일 저장도, 구글 시트로 보내기도 안 한) 경기일은 지우지 않는다.
  * 아무것도 입력하지 않은 빈 경기일은 정리한다.
  */
 export function pruneDays(days: MatchDay[], keepId: string): { keep: MatchDay[]; drop: MatchDay[] } {
@@ -197,7 +223,7 @@ export function pruneDays(days: MatchDay[], keepId: string): { keep: MatchDay[];
   const kept = sortDays(days.filter((d) => d.id === keepId || !isBlank(d)));
   for (const d of days) if (!kept.includes(d)) drop.push(d);
   kept.forEach((d, i) => {
-    if (i >= KEEP_DAYS && d.savedRev > 0 && d.id !== keepId) drop.push(d);
+    if (i >= KEEP_DAYS && exported(d) && d.id !== keepId) drop.push(d);
     else keep.push(d);
   });
   return { keep, drop };
@@ -264,6 +290,21 @@ export function mutateBoth(fn: (d: MatchDay, r: Roster) => void): void {
   persist({ [`day:${day.id}`]: day, roster });
 }
 
+/** 경기일 하나를 고유번호로 찾아 고친다(되돌리기 대상이 아닌 보내기 상태 기록용. 열려 있지 않은 경기일도 고친다). */
+export function updateDay(id: string, fn: (d: MatchDay) => void): void {
+  const before = state.days.find((d) => d.id === id);
+  if (!before) return;
+  const draft = structuredClone(before);
+  fn(draft);
+  set({ days: state.days.map((d) => (d.id === id ? draft : d)) });
+  persist({ [`day:${id}`]: draft });
+}
+
+export function setUploadCode(code: string): void {
+  set({ upload: { ...state.upload, code } });
+  persist({ uploadCode: code });
+}
+
 export function canUndo(): boolean {
   return state.undo.length > 0;
 }
@@ -273,7 +314,15 @@ export function undo(): boolean {
   const snap = state.undo[state.undo.length - 1];
   if (!snap) return false;
   const cur = current();
-  const day: MatchDay = { ...snap.day, rev: cur.rev, savedRev: cur.savedRev, savedHash: cur.savedHash };
+  const day: MatchDay = {
+    ...snap.day,
+    rev: cur.rev,
+    savedRev: cur.savedRev,
+    savedHash: cur.savedHash,
+    sentRev: cur.sentRev,
+    sentHash: cur.sentHash,
+    sendWanted: cur.sendWanted,
+  };
   set({
     days: state.days.map((d) => (d.id === day.id ? day : d)),
     roster: snap.roster,
