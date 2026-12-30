@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { rosterSize } from '../model/csv';
+import { exported, rosterSize } from '../model/csv';
 import { isBlank, todayIso } from '../model/day';
 import { findAttendee, label } from '../model/names';
 import type { Kind } from '../model/types';
 import { BUILD_ID } from '../platform';
 import { current, getState, mutate, setView, useStore } from '../store/store';
+import { watchPending } from '../upload';
 import { importRosterFlow, newDayFlow, registerFlow, renameTo } from './actions';
 import { Admin } from './Admin';
 import { EndDialog } from './EndDialog';
@@ -51,7 +52,7 @@ async function startupGuide(openAdmin: () => void): Promise<void> {
   if (!isBlank(d) && d.date < today) {
     const ok = await confirmBox({
       title: `${fmtDate(d.date)} 경기가 열려 있습니다`,
-      body: d.savedRev === 0 ? '지난 경기입니다. 결과 파일은 아직 저장하지 않았습니다. 새 경기를 시작해도 지워지지 않습니다.' : '지난 경기입니다. 오늘 경기를 하려면 새 경기를 시작해 주세요.',
+      body: !exported(d) ? '지난 경기입니다. 결과 파일은 아직 저장하지 않았습니다. 새 경기를 시작해도 지워지지 않습니다.' : '지난 경기입니다. 오늘 경기를 하려면 새 경기를 시작해 주세요.',
       ok: '새 경기 시작',
       cancel: '이어서 보기',
     });
@@ -94,6 +95,15 @@ export function App() {
     }
     wasReady.current = s.pwa.offlineReady;
   }, [s.pwa.offlineReady]);
+
+  // 업로드하지 못하고 남은 결과는 인터넷이 연결되면 자동으로 올린다
+  useEffect(() => {
+    if (!s.loaded || s.demo || !s.upload.url) return;
+    return watchPending((ids) => {
+      const d = getState().days.find((x) => x.id === ids[0]);
+      toast(`결과를 업로드했습니다 · ${d ? fmtDate(d.date) : ''} 경기${ids.length > 1 ? ` 외 ${ids.length - 1}건` : ''}`, { ms: 5000 });
+    });
+  }, [s.loaded, s.demo, s.upload.url]);
 
   // 기기에 저장하지 못하면 바로 알린다(꺼지면 이 입력은 남지 않는다)
   useEffect(() => {

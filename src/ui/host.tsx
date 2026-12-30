@@ -265,6 +265,54 @@ function TextPrompt(o: { title: string; value?: string; placeholder?: string; ok
   );
 }
 
+// ---------- 숫자 암호 입력(화면의 숫자판을 눌러 넣는다. 자판을 띄우지 않는다) ----------
+
+export function askCode(o: { title: string; hint?: string; min?: number; max?: number }): Promise<string | undefined> {
+  return openLayer<string>((close) => <CodePad {...o} close={close} />);
+}
+
+function CodePad(o: { title: string; hint?: string; min?: number; max?: number; close: Close<string> }) {
+  const [v, setV] = useState('');
+  const min = o.min ?? 4;
+  const max = o.max ?? 8;
+  const add = (n: string) => setV((x) => (x.length < max ? x + n : x));
+  return (
+    <Overlay>
+      <div class="dlg cf kp" role="dialog" aria-label={o.title}>
+        <div class="cf-q">{o.title}</div>
+        <div class={`kp-out ${v ? '' : 'empty'}`} data-role="code-out">
+          {v || '숫자를 눌러 주세요'}
+        </div>
+        <div class="kp-keys">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => (
+            <button key={n} class="btn" onClick={() => add(n)} data-key={n}>
+              {n}
+            </button>
+          ))}
+          <button class="btn sub" onClick={() => setV('')} disabled={!v}>
+            모두 지우기
+          </button>
+          <button class="btn" onClick={() => add('0')} data-key="0">
+            0
+          </button>
+          <button class="btn sub" onClick={() => setV((x) => x.slice(0, -1))} disabled={!v}>
+            지우기
+          </button>
+        </div>
+        {o.hint && <div class="cf-body">{o.hint}</div>}
+        <div class="cf-btns">
+          <button class="btn" onClick={() => o.close()}>
+            취소
+          </button>
+          <button class="btn primary" disabled={v.length < min} onClick={() => o.close(v)} data-role="code-ok">
+            확인
+          </button>
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
 // ---------- 길게 누르는 버튼(오터치 방지) ----------
 
 export function HoldButton({ label, onDone, ms = 1000, cls = '' }: { label: string; onDone: () => void; ms?: number; cls?: string }) {

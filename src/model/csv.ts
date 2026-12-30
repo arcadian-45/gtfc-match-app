@@ -97,10 +97,20 @@ export function bodyHash(d: MatchDay): string {
   return h1.toString(36) + h2.toString(36);
 }
 
-/** 지금 저장하면 붙을 수정 차수. 처음이면 1, 저장한 뒤 내용이 바뀌었으면 +1, 그대로면 유지. */
+/** 결과를 밖으로 내보낸 적이 있는지(파일로 저장했거나 구글 시트로 보냈거나). */
+export function exported(d: MatchDay): boolean {
+  return d.savedRev > 0 || d.sentRev > 0;
+}
+
+/**
+ * 지금 내보내면(파일 저장, 구글 시트로 보내기) 붙을 수정 차수.
+ * 처음이면 1, 마지막으로 내보낸 뒤 내용이 바뀌었으면 +1, 그대로면 유지.
+ */
 export function nextRev(d: MatchDay): number {
-  if (d.savedRev === 0) return d.rev;
-  return bodyHash(d) === d.savedHash ? d.savedRev : d.savedRev + 1;
+  const last = Math.max(d.savedRev, d.sentRev);
+  if (last === 0) return d.rev;
+  const hash = d.sentRev >= d.savedRev ? d.sentHash : d.savedHash;
+  return bodyHash(d) === hash ? last : last + 1;
 }
 
 export function resultCsv(d: MatchDay, rev: number, appVersion: string, savedAt = new Date()): string {

@@ -92,6 +92,9 @@ button {
 .btn:disabled {
   color: var(--mute);
 }
+.btn.primary:disabled {
+  opacity: 0.45; /* 파란 버튼은 글자색만 바꿔서는 눌리지 않는다는 것이 안 보인다 */
+}
 .btn.primary {
   background: var(--blue);
   color: #fff;
@@ -1715,6 +1718,55 @@ button:disabled {
   position: absolute;
   top: 48px;
 }
+/* 숫자 암호 입력 */
+.cf.kp {
+  width: 440px;
+  padding: 24px 24px 20px;
+  gap: 14px;
+}
+.cf.kp .cf-q {
+  font-size: 24px;
+}
+.kp-out {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--bg);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+.kp-out.empty {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--mute);
+}
+.kp-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.kp-keys .btn {
+  height: 58px;
+  font-size: 24px;
+  font-weight: 700;
+  border-radius: 14px;
+}
+.kp-keys .btn.sub {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.cf.kp .cf-body {
+  font-size: 14px;
+}
+.cf.kp .cf-btns .btn {
+  height: 60px;
+  font-size: 20px;
+}
 .input {
   width: 100%;
   height: 56px;
@@ -1975,6 +2027,71 @@ button:disabled {
   padding: 12px 14px;
   border-radius: 12px;
   background: var(--fill);
+}
+/* 결과 업로드가 주된 버튼이고, 나머지는 업로드가 안 될 때 쓰는 예비라 작고 옅게 둔다 */
+.btn.xl.ed-main {
+  height: 84px;
+  font-size: 26px;
+  font-weight: 800;
+  border-radius: 20px;
+  box-shadow: 0 6px 16px rgba(37, 125, 224, 0.28);
+}
+.ed-alt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.ed-alt-k {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sub);
+}
+.ed-alt-k span {
+  font-weight: 500;
+  color: var(--mute);
+}
+.ed-alt-btns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+.ed-alt-btns .btn {
+  height: 50px;
+  padding: 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--sub);
+  border-radius: 12px;
+}
+/* 업로드 버튼 아래: 지금 인터넷이 연결돼 있는지 */
+.ed-net {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: -2px 4px 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sub);
+}
+.ed-net i {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #1fa45a;
+}
+.ed-net.off {
+  color: var(--red-t);
+}
+.ed-net.off i {
+  background: var(--red-t);
 }
 .ed-state.warn {
   background: var(--red-l);
