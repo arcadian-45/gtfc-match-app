@@ -214,6 +214,8 @@ const ORDER = [];
   fs.cpSync(BUILT, DIST, { recursive: true });
   // 앱에 들어 있는 기본 명단은 검증용으로 비워 두고 시작한다(실제 명단에 기대지 않는다). 아래에서 새 버전과 함께 바꿔 본다.
   fs.writeFileSync(path.join(DIST, 'roster.csv'), '구분,이름,등번호\r\n');
+  // 받는 주소도 비운다: 검증이 실제 받는 주소로 요청을 보내면 안 된다(업로드 검증은 가짜 주소를 따로 넣는다)
+  fs.writeFileSync(path.join(DIST, 'upload.json'), JSON.stringify({ url: '' }));
   const server = await serve();
   const url = `http://127.0.0.1:${server.address().port}${BASE}`;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'gtfc-profile-'));
